@@ -14,7 +14,7 @@ def brief_to_markdown(b: Brief) -> str:
         b.summary,
         "",
         "## Hiring outlook",
-        f"**{ho.label}**: {ho.reason}",
+        f"**{ho.label}** ({ho.confidence} confidence; demand-side proxy): {ho.reason}",
         "",
         "## Insights",
     ]
@@ -24,13 +24,21 @@ def brief_to_markdown(b: Brief) -> str:
     lines += ["", "## Recommendations", f"- **Suggested job title:** {r.job_title}"]
     if r.salary_band:
         sb = r.salary_band
+        caveat = f"{sb.confidence} confidence" + ("; directional only" if sb.confidence == "Low" else "")
         lines.append(
             f"- **Salary band (middle 50%):** {sb.currency} {sb.low:,.0f} to {sb.currency} {sb.high:,.0f} per {sb.period} "
-            f"(median {sb.currency} {sb.median:,.0f}; {sb.n} postings with disclosed pay)"
+            f"(median {sb.currency} {sb.median:,.0f}; {sb.n} postings with disclosed pay; {caveat})"
         )
     else:
         lines.append("- **Salary band:** not enough disclosed pay data to recommend a band")
-    lines.append("- **Skills to lead the job description with:** " + (", ".join(r.top_skills) or "not enough data"))
+    if r.top_skills:
+        basis = (
+            f" ({r.skills_confidence} confidence, based on {r.skills_n} postings with extractable skills)"
+            if r.skills_confidence else ""
+        )
+        lines.append("- **Skills to lead the job description with:** " + ", ".join(r.top_skills) + basis)
+    else:
+        lines.append("- **Skills to lead the job description with:** not enough data")
 
     lines += ["", "## Run notes"]
     if rn.questions_answers:

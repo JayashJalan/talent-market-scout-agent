@@ -37,7 +37,7 @@ class SearchCfg(BaseModel):
 
 class RelevanceCfg(BaseModel):
     batch_size: int = 25
-    snippet_chars: int = 80
+    snippet_chars: int = 60
     max_concurrency: int = 1
     max_rounds: int = 3
     cooldown_s: int = 20
@@ -50,15 +50,20 @@ class ClarifyCfg(BaseModel):
 
 
 class AnalysisCfg(BaseModel):
-    batch_size: int = 25
+    batch_size: int = 15
     max_concurrency: int = 2
     llm_retries: int = 2
+    max_extract_rounds: int = 3
+    snippet_chars: int = 400
     skill_fuzzy_threshold: int = 92
     max_skills_per_posting: int = 12
-    max_skills_to_normalize: int = 150
+    max_skills_to_normalize: int = 120
+    min_skill_postings: int = 2
     top_n_skills: int = 10
     top_n_employers: int = 5
     top_n_titles: int = 5
+    must_mention_employers: int = 3
+    must_mention_skills: int = 5
     fresh_days: int = 7
 
 
@@ -73,6 +78,7 @@ class ConfidenceCfg(BaseModel):
     medium_min_n: int = 10
     high_max_cv: float = 0.35
     skills_cap: str = "Medium"
+    outlook_cap: str = "Medium"
 
 
 class LLMCfg(BaseModel):
@@ -80,6 +86,12 @@ class LLMCfg(BaseModel):
     temperature: float = 0
     structured_method: str = "json_schema"
     timeout_s: int = 45
+    tpm_limits: dict[str, int] = {}
+    default_tpm: int = 0
+    tpm_safety: float = 0.85
+    chars_per_token: float = 4.0
+    completion_reserve_tokens: int = 250
+    max_rate_limit_wait_s: int = 30
 
 
 class Settings(BaseModel):

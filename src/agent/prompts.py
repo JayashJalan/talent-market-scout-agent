@@ -38,20 +38,26 @@ rationale: one sentence."""
 
 EXTRACT_SYSTEM = """You extract structured facts from job posting snippets for labour-market analysis.
 Postings are numbered like [1], [2]. For EVERY posting return its number (no) and:
-skills: concrete skills named in the text: tools, technologies, techniques, certifications, domain skills. Lowercase, short standard names (for example "sql", "power bi"). Only what the text explicitly states; never infer. At most {max_skills}. Empty list if none are stated.
+skills: specific, checkable skills that the text explicitly names: tools, software, technologies, methods, certifications, licences or domain-specific competencies. Use short standard names (for example "sql", "power bi").
+Do NOT list: the job title or the role itself, generic synonyms of the role (for the role "data analyst" do not list "data analytics" or "data analysis"), generic soft skills (communication, teamwork, problem solving), or vague activity words (reporting, dashboards, automation) unless a specific tool is named.
+Never infer; only what the text states. At most {max_skills}. Empty list if none are stated.
 seniority: one of entry, mid, senior, lead, unspecified, judged from the title and text.
 Snippets may be truncated; that is fine. Return exactly one item per posting."""
 
-NORMALIZE_SYSTEM = """You merge spelling variants and aliases of skill names.
-You get skill strings with posting counts. Return groups: canonical = the best standard display name (for example "PostgreSQL"); members = every listed string that means the same skill (for example "postgres", "postgresql", "psql"). Include the lowercase form of the canonical name in members.
-Merge only true aliases and spelling variants. Do NOT merge related but distinct skills (for example "java" and "javascript", "sql" and "mysql", "excel" and "power bi"). A listed string may appear in at most one group. Strings with no alias need no group."""
+NORMALIZE_SYSTEM = """You clean up and merge skill names for a labour-market analysis of the role: {role}.
+You get skill strings with posting counts. Return `groups`, one group per distinct real skill:
+- canonical = the proper display form, with correct casing and acronyms (for example "SQL", "Power BI", "PostgreSQL").
+- members = EVERY listed string that is the same skill, a spelling variant or an alias of it, including the string itself.
+Every listed string must appear in exactly one group, or in `drop`.
+Merge only true aliases. Do NOT merge related but distinct skills (for example "java" and "javascript", "sql" and "mysql", "excel" and "power bi").
+drop = listed strings that are not a concrete skill for this role: the role name itself or its generic synonyms, generic soft skills, or vague words."""
 
 BRIEF_SYSTEM = """You write a talent-market brief that a customer success manager can hand to a client.
-You receive computed facts (each has a key and a display line), hiring-outlook signals and the most common job titles. All numbers were computed by Python and are final.
+You receive computed facts, each tagged with its key, its confidence and the number of postings behind it, plus hiring-outlook signals and the most common job titles. All numbers were computed by Python and are final.
 Rules:
 - Use ONLY numbers that appear in the facts or signals, copied exactly as written. Never round, convert, recompute or invent figures.
-- summary: 2-3 sentences on the market for this role and location.
-- insights: one entry per fact, using its exact fact_key; finding = one clear sentence in plain language that keeps the display line's figures.
+- summary: 2-3 sentences on the market for this role and location. Use only facts tagged High or Medium. Never cite figures from Low facts in the summary.
+- insights: one entry per fact, using its exact fact_key. finding = one clear sentence in plain language that keeps the fact's figures and EVERY employer or skill name listed in it. If the fact is tagged Low, say that the evidence is thin or directional (mention the small number of postings behind it).
 - job_title: choose the best title to advertise from the common titles listed.
 - outlook: exactly one of Favourable, Competitive, Hard to fill, judged ONLY from the demand-side signals. Favourable = plenty of talent relative to demand and standard pay is competitive; Competitive = many employers chasing the same profile; Hard to fill = scarce talent or high demand. You only see demand, so be conservative.
 - outlook_reason: one sentence."""

@@ -45,7 +45,7 @@ def _install(monkeypatch, clarity=None, broaden=None, per_title=35):
         if schema is SkillGroups:
             return SkillGroups(groups=[SkillGroup(canonical="SQL", members=["sql"])])
         if schema is BriefDraft:
-            facts = re.findall(r"^- (\w+): (.*)$", messages[-1].content, re.M)
+            facts = re.findall(r"^- (\w+) \[[^\]]*\]: (.*)$", messages[-1].content, re.M)
             return BriefDraft(
                 summary="A short summary.",
                 insights=[InsightText(fact_key=k, finding=d) for k, d in facts],
@@ -91,10 +91,12 @@ def test_clear_request_runs_end_to_end_with_grounded_brief(monkeypatch):
     b = v["brief"]
     assert b["hiring_outlook"]["label"] == "Competitive"
     assert {"SQL", "python"} <= set(b["recommendations"]["top_skills"])   # alias merge + once-per-posting
+    assert b["recommendations"]["skills_confidence"] == "Medium"          # skills cap
     assert b["run_notes"]["postings_relevant"] == 35 and b["run_notes"]["postings_analysed"] == 35
     # har insight ka n_postings uske evidence ids ke count se match kare
     assert all(i["n_postings"] == len(i["evidence_posting_ids"]) for i in b["insights"])
-    assert not any("Number check" in n for n in b["run_notes"]["notes"])
+    notes = b["run_notes"]["notes"]
+    assert not any("Number check" in n or "Coverage check" in n for n in notes)
     assert "## Insights" in v["brief_markdown"]
 
 

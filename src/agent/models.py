@@ -134,6 +134,7 @@ class SkillGroup(BaseModel):
 
 class SkillGroups(BaseModel):
     groups: list[SkillGroup] = Field(default_factory=list)
+    drop: list[str] = Field(default_factory=list)
 
 
 # ---------- brief ----------
@@ -158,6 +159,7 @@ class SalaryBand(BaseModel):
     currency: str
     period: str
     n: int
+    confidence: Conf
 
 
 class Insight(BaseModel):
@@ -172,11 +174,14 @@ class Recommendations(BaseModel):
     job_title: str
     salary_band: Optional[SalaryBand] = None
     top_skills: list[str] = Field(default_factory=list)
+    skills_confidence: Optional[Conf] = None
+    skills_n: int = 0
 
 
 class HiringOutlook(BaseModel):
     label: Literal["Favourable", "Competitive", "Hard to fill"]
     reason: str
+    confidence: Conf = "Medium"
 
 
 class RunNotes(BaseModel):

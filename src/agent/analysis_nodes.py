@@ -9,7 +9,7 @@ from typing import TypedDict
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from .aggregate import (
-    build_aggregates, build_skill_map, by_id, signals_text, titles_text, ungrounded_numbers,
+    build_aggregates, build_skill_map, by_id, confidence_for, signals_text, titles_text, ungrounded_numbers,
 )
 from .config import get_settings
 from .llm import structured_call
@@ -33,7 +33,7 @@ _sem_lock = threading.Lock()
 
 
 def _gate() -> threading.BoundedSemaphore:
-    """Send parallel chalata hai; Groq ke liye concurrency config se cap karte hain."""
+    """Send parallel chalata hai; concurrency config se cap hoti hai (token budget pacer sambhalta hai)."""
     global _sem
     with _sem_lock:
         if _sem is None:
@@ -56,10 +56,21 @@ def _clean_skills(raw: list[str], max_n: int) -> list[str]:
     return out[:max_n]
 
 
+def _split(batch: list[Posting]) -> list[list[Posting]]:
+    if len(batch) <= 1:
+        return [batch]
+    mid = (len(batch) + 1) // 2
+    return [batch[:mid], batch[mid:]]
+
+
 # ---------- extraction (parallel via Send) ----------
 def _extract_once(batch: list[Posting], role: str) -> tuple[list[PostingExtraction], list[str]]:
+    """Returns (extractions, error_types). Model kuch postings omit kare toh errs khali rehta hai, out chhota."""
     s = get_settings()
-    listing = "\n\n".join(f"[{i}] {p.title} | {p.company or '-'}\n{p.snippet}" for i, p in enumerate(batch, 1))
+    listing = "\n\n".join(
+        f"[{i}] {p.title} | {p.company or '-'}\n{p.snippet[: s.analysis.snippet_chars]}"
+        for i, p in enumerate(batch, 1)
+    )
     try:
         res = structured_call(
             BatchExtraction,
@@ -90,48 +101,75 @@ def _extract_once(batch: list[Posting], role: str) -> tuple[list[PostingExtracti
 
 
 def extract_batch(payload: BatchPayload) -> dict:
+    s = get_settings()
     batch, role = payload["batch"], payload.get("role", "")
-    with _gate():
-        out, errs = _extract_once(batch, role)
-        reasons = list(errs)
-        if errs and len(batch) > 1:  # fail hua toh aadha karke ek baar aur
-            out, reasons = [], []
-            mid = (len(batch) + 1) // 2
-            for half in (batch[:mid], batch[mid:]):
-                o, e = _extract_once(half, role)
-                out += o
-                reasons += e
+    done: dict[str, PostingExtraction] = {}
+    reasons: Counter = Counter()
+    pending: list[list[Posting]] = [batch]
+    after_first = 0
+    rounds_used = 0
+
+    for round_no in range(1, s.analysis.max_extract_rounds + 1):
+        rounds_used = round_no
+        nxt: list[list[Posting]] = []
+        for part in pending:
+            with _gate():
+                out, errs = _extract_once(part, role)
+            for e in out:
+                done[e.posting_id] = e
+            reasons.update(errs)
+            missing = [p for p in part if p.id not in done]
+            if missing:
+                # call fail hui toh batch aadha karo; model ne sirf omit kiya toh missing ko ek chhote batch me
+                nxt.extend(_split(missing) if errs else [missing])
+        if round_no == 1:
+            after_first = len(done)
+        pending = nxt
+        if not pending:
+            break
+
+    unprocessed = sum(len(p) for p in pending)
+    recovered = len(done) - after_first
     notes: list[str] = []
-    if len(out) < len(batch):
-        why = dict(Counter(reasons)) or "model omitted some postings"
-        notes.append(f"Skill extraction processed {len(out)}/{len(batch)} postings of a batch ({why})")
-    return {"extractions": out, "run_notes": notes}
+    if recovered > 0:
+        notes.append(f"Skill extraction: {recovered} posting(s) were re-extracted after the model omitted them or failed")
+    if unprocessed:
+        notes.append(
+            f"Skill extraction could not process {unprocessed} of {len(batch)} postings of a batch "
+            f"after {rounds_used} round(s) ({dict(reasons) or 'model omitted them'})"
+        )
+    return {"extractions": list(done.values()), "run_notes": notes}
 
 
-# ---------- alias merge ----------
+# ---------- alias merge + display names ----------
 def normalize_skills(state: AgentState) -> dict:
     s = get_settings()
     ex = by_id(state.get("extractions", []))
     counts = Counter(sk for e in ex.values() for sk in set(e.skills))
     if not counts:
         return {"skill_map": {}}
+    role = state["parsed_request"].role
     top = [k for k, _ in counts.most_common(s.analysis.max_skills_to_normalize)]
     groups: list[tuple[str, list[str]]] = []
+    drops: list[str] = []
     notes: list[str] = []
     try:
         res = structured_call(
             SkillGroups,
             [
-                SystemMessage(NORMALIZE_SYSTEM),
+                SystemMessage(NORMALIZE_SYSTEM.format(role=role)),
                 HumanMessage("Skills (name | postings):\n" + "\n".join(f"{k} | {counts[k]}" for k in top)),
             ],
             role="planner",
         )
         groups = [(g.canonical, g.members) for g in res.groups]
+        drops = list(res.drop)
     except RuntimeError:
-        notes.append("Skill alias merging by the LLM failed; fuzzy matching only")
-    mapping = build_skill_map(dict(counts), groups, s.analysis.skill_fuzzy_threshold)
-    notes.append(f"Skills: {len(counts)} distinct raw skills merged into {len(set(mapping.values()))} canonical skills")
+        notes.append("Skill cleanup by the LLM failed; only fuzzy matching was applied and skill names keep their raw form")
+    mapping = build_skill_map(dict(counts), groups, s.analysis.skill_fuzzy_threshold, drops=drops)
+    kept = {v for v in mapping.values() if v}
+    dropped = sum(1 for v in mapping.values() if not v)
+    notes.append(f"Skills: {len(counts)} distinct raw skills became {len(kept)} canonical skills ({dropped} generic terms dropped)")
     return {"skill_map": mapping, "run_notes": notes}
 
 
@@ -160,14 +198,24 @@ def aggregate(state: AgentState) -> dict:
 
 # ---------- brief ----------
 def _grounding_blob(agg: dict) -> str:
+    """Insights ke numbers is blob se match hone chahiye."""
     return "\n".join([f["display"] for f in agg["facts"]] + [signals_text(agg), titles_text(agg)])
 
 
+def _trusted_blob(agg: dict) -> str:
+    """Summary aur outlook reason sirf High/Medium facts ke numbers use kar sakte hain."""
+    good = [f["display"] for f in agg["facts"] if f["confidence"] != "Low"]
+    return "\n".join(good + [signals_text(agg), titles_text(agg)])
+
+
+def _facts_prompt(agg: dict) -> str:
+    return "\n".join(f"- {f['key']} [{f['confidence']}, n={f['n']}]: {f['display']}" for f in agg["facts"])
+
+
 def _brief_prompt(req: ParsedRequest, agg: dict) -> str:
-    facts = "\n".join(f"- {f['key']}: {f['display']}" for f in agg["facts"])
     return (
         f"Request: {req.model_dump_json(exclude_none=True)}\n\n"
-        f"FACTS:\n{facts}\n\n"
+        f"FACTS (key [confidence, postings behind it]: statement):\n{_facts_prompt(agg)}\n\n"
         f"OUTLOOK SIGNALS (demand side only):\n{signals_text(agg)}\n\n"
         f"COMMON TITLES:\n{titles_text(agg)}"
     )
@@ -178,7 +226,16 @@ def _fallback_summary(req: ParsedRequest, agg: dict) -> str:
     where = f" in {req.location}" if req.location else ""
     if n == 0:
         return f"No relevant postings were found for {req.role}{where}, so no market statistics can be reported."
-    return f"{n} relevant postings were analysed for {req.role}{where}; the insights below carry the computed figures."
+    parts = [
+        f["display"] for f in agg["facts"]
+        if f["key"] in ("demand_volume", "recency") and f["confidence"] != "Low"
+    ]
+    if not parts:
+        return (
+            f"Only {n} relevant postings were found for {req.role}{where}, "
+            f"so the market picture is thin and the insights below are directional."
+        )
+    return f"For {req.role}{where}: " + ". ".join(parts) + "."
 
 
 def _fallback_draft(req: ParsedRequest, agg: dict, reason: str) -> BriefDraft:
@@ -193,10 +250,12 @@ def _fallback_draft(req: ParsedRequest, agg: dict, reason: str) -> BriefDraft:
 
 
 def write_brief(state: AgentState) -> dict:
+    s = get_settings()
     agg = state["aggregates"]
     req: ParsedRequest = state["parsed_request"]
     n_rel = agg["demand"]["n_relevant"]
-    blob = _grounding_blob(agg)
+    blob, trusted = _grounding_blob(agg), _trusted_blob(agg)
+    facts_by_key = {f["key"]: f for f in agg["facts"]}
     notes: list[str] = []
 
     draft = None
@@ -220,8 +279,12 @@ def write_brief(state: AgentState) -> dict:
     for f in agg["facts"]:
         text = drafted.get(f["key"]) or f["display"]
         bad = ungrounded_numbers(text, blob)
+        missing = [m for m in f["must_include"] if m.casefold() not in text.casefold()]
         if bad:
             notes.append(f"Number check: insight '{f['key']}' contained figures not in the computed facts {bad}; replaced with the computed statement")
+            text = f["display"]
+        elif missing:
+            notes.append(f"Coverage check: insight '{f['key']}' omitted {missing}; replaced with the computed statement")
             text = f["display"]
         insights.append(Insight(
             topic=f["key"], finding=text, confidence=f["confidence"],
@@ -229,15 +292,15 @@ def write_brief(state: AgentState) -> dict:
         ))
 
     summary = draft.summary
-    bad = ungrounded_numbers(summary, blob)
+    bad = ungrounded_numbers(summary, trusted)
     if bad:
-        notes.append(f"Number check: summary contained figures not in the computed facts {bad}; replaced")
+        notes.append(f"Number check: summary used figures outside the High/Medium facts {bad}; replaced")
         summary = _fallback_summary(req, agg)
 
     reason = draft.outlook_reason
-    bad = ungrounded_numbers(reason, blob)
+    bad = ungrounded_numbers(reason, trusted)
     if bad:
-        notes.append(f"Number check: outlook reason contained figures not in the computed facts {bad}; replaced")
+        notes.append(f"Number check: outlook reason used figures outside the High/Medium facts {bad}; replaced")
         reason = "Judged from the demand-side signals only."
     notes.append("Hiring outlook is a demand-side proxy: the data has no candidate-supply information, so treat it as indicative")
 
@@ -252,8 +315,10 @@ def write_brief(state: AgentState) -> dict:
         band = SalaryBand(
             low=sal["p25"], high=sal["p75"], median=sal["median"],
             currency=sal["currency"], period=sal["period"], n=sal["n_used"],
+            confidence=facts_by_key["salary_band"]["confidence"],
         )
 
+    skills_fact = facts_by_key.get("top_skills")
     brief = Brief(
         role=req.role,
         location=req.location,
@@ -261,10 +326,16 @@ def write_brief(state: AgentState) -> dict:
         summary=summary,
         insights=insights,
         recommendations=Recommendations(
-            job_title=job_title, salary_band=band,
+            job_title=job_title,
+            salary_band=band,
             top_skills=[x["skill"] for x in agg["skills"]["top"]],
+            skills_confidence=skills_fact["confidence"] if skills_fact else None,
+            skills_n=skills_fact["n"] if skills_fact else 0,
         ),
-        hiring_outlook=HiringOutlook(label=draft.outlook, reason=reason),
+        hiring_outlook=HiringOutlook(
+            label=draft.outlook, reason=reason,
+            confidence=confidence_for(n_rel, s, cap=s.confidence.outlook_cap),
+        ),
         run_notes=RunNotes(
             questions_answers=state.get("user_answers", {}),
             postings_fetched=len(state.get("postings", [])),

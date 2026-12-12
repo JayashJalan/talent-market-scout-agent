@@ -4,7 +4,7 @@ import re
 import statistics
 from collections import Counter
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 from rapidfuzz import fuzz
 
@@ -66,8 +66,14 @@ def fuzzy_merge(mapping: dict[str, str], freq: dict[str, int], threshold: int) -
     return {raw: rep[canon] for raw, canon in mapping.items()}
 
 
-def build_skill_map(counts: dict[str, int], groups: list[tuple[str, list[str]]], threshold: int) -> dict[str, str]:
-    """LLM ke groups (semantic aliases) + rapidfuzz. Har raw skill sirf ek group me jaa sakti hai."""
+def build_skill_map(
+    counts: dict[str, int],
+    groups: list[tuple[str, list[str]]],
+    threshold: int,
+    drops: Iterable[str] = (),
+) -> dict[str, str]:
+    """LLM ke groups (display name + aliases) + drops + rapidfuzz.
+    Har raw skill sirf ek group me jaa sakti hai. Dropped skill ka value "" hota hai (analysis se bahar)."""
     mapping = {raw: raw for raw in counts}
     assigned: set[str] = set()
     for canonical, members in groups:
@@ -79,10 +85,14 @@ def build_skill_map(counts: dict[str, int], groups: list[tuple[str, list[str]]],
             if key in mapping and key not in assigned:
                 mapping[key] = canonical
                 assigned.add(key)
+    dropped = {d.strip().lower() for d in drops} - assigned  # group me assign hui skill drop nahi hoti
+    live = {r: c for r, c in mapping.items() if r not in dropped}
     freq: Counter = Counter()
-    for raw, c in counts.items():
-        freq[mapping[raw]] += c
-    return fuzzy_merge(mapping, dict(freq), threshold)
+    for r, c in counts.items():
+        if r not in dropped:
+            freq[mapping[r]] += c
+    merged = fuzzy_merge(live, dict(freq), threshold)
+    return {**merged, **{r: "" for r in dropped if r in mapping}}
 
 
 # ---------- stats ----------
@@ -99,7 +109,7 @@ def demand_stats(rel: list[Posting], cfg: Settings, now: datetime) -> dict[str, 
         "n_relevant": len(rel),
         "all_ids": [p.id for p in rel],
         "n_with_company": n_with_company,
-        "company_ids": [p.id for p in rel if p.company],   # denominator of the employer claims
+        "company_ids": [p.id for p in rel if p.company],   # employer claims ka denominator
         "n_employers": len(employers),
         "postings_per_employer": round(n_with_company / len(employers), 1) if employers else 0.0,
         "top_employers": [{"name": n, "count": c} for n, c in top],
@@ -165,18 +175,19 @@ def skill_stats(rel: list[Posting], extractions: list[PostingExtraction], skill_
     for pid, e in ex.items():
         keys = set()
         for raw in e.skills:
-            name = skill_map.get(raw, raw).strip()
+            name = skill_map.get(raw, raw).strip()  # dropped skill ka naam "" hota hai
             if name:
                 disp.setdefault(name.casefold(), name)
                 keys.add(name.casefold())
         per_posting[pid] = keys
     with_skills = {pid: ks for pid, ks in per_posting.items() if ks}
     cnt = Counter(k for ks in with_skills.values() for k in ks)  # per posting ek hi baar
-    top = cnt.most_common(cfg.analysis.top_n_skills)
+    floor = cfg.analysis.min_skill_postings
+    top = [(k, c) for k, c in cnt.most_common() if c >= floor][: cfg.analysis.top_n_skills]
     return {
         "n_extracted": len(per_posting),
         "n_with_skills": len(with_skills),
-        "with_skills_ids": list(with_skills),   # denominator of the skill shares
+        "with_skills_ids": list(with_skills),   # skill shares ka denominator
         "top": [{"skill": disp[k], "count": c, "pct": pct(c, len(with_skills))} for k, c in top],
     }
 
@@ -189,13 +200,16 @@ def seniority_stats(rel: list[Posting], extractions: list[PostingExtraction]) ->
 
 # ---------- facts (har insight ka traceable base) ----------
 def build_facts(agg: dict[str, Any], cfg: Settings) -> list[dict[str, Any]]:
-    """Invariant: har fact me n == len(evidence_ids). Evidence = wo postings jin par claim ka denominator bana."""
+    """Invariant: har fact me n == len(evidence_ids). must_include = wo naam jo insight text me rehne chahiye."""
     d, sal, sk, sen = agg["demand"], agg["salary"], agg["skills"], agg["seniority"]
     cur, n = agg["currency"], agg["demand"]["n_relevant"]
     facts: list[dict[str, Any]] = []
 
-    def add(key: str, n_: int, conf: str, ids: list[str], display: str) -> None:
-        facts.append({"key": key, "n": n_, "confidence": conf, "evidence_ids": ids, "display": display})
+    def add(key: str, n_: int, conf: str, ids: list[str], display: str, must: Optional[list[str]] = None) -> None:
+        facts.append({
+            "key": key, "n": n_, "confidence": conf, "evidence_ids": ids,
+            "display": display, "must_include": must or [],
+        })
 
     add("demand_volume", n, confidence_for(n, cfg), d["all_ids"],
         f"{n} relevant postings from {d['n_employers']} named employers within the last {agg['window_days']} days")
@@ -204,9 +218,10 @@ def build_facts(agg: dict[str, Any], cfg: Settings) -> list[dict[str, Any]]:
 
     if d["top_employers"]:
         top = ", ".join(f"{e['name']} ({e['count']})" for e in d["top_employers"])
+        names = [e["name"] for e in d["top_employers"][: cfg.analysis.must_mention_employers]]
         add("top_employers", d["n_with_company"], confidence_for(d["n_with_company"], cfg), d["company_ids"],
             f"Top employers by postings: {top}; the top 3 employers account for {d['top3_share_pct']}% "
-            f"of the {d['n_with_company']} postings that name an employer")
+            f"of the {d['n_with_company']} postings that name an employer", names)
 
     if d["n_with_date"]:
         add("recency", d["n_with_date"], confidence_for(d["n_with_date"], cfg), d["dated_ids"],
@@ -229,10 +244,11 @@ def build_facts(agg: dict[str, Any], cfg: Settings) -> list[dict[str, Any]]:
 
     if sk["top"]:
         lst = ", ".join(f"{x['skill']} {x['pct']}% ({x['count']})" for x in sk["top"])
+        names = [x["skill"] for x in sk["top"][: cfg.analysis.must_mention_skills]]
         add("top_skills", sk["n_with_skills"],
             confidence_for(sk["n_with_skills"], cfg, cap=cfg.confidence.skills_cap), sk["with_skills_ids"],
             f"{sk['n_with_skills']} of {n} relevant postings had extractable skills (descriptions are truncated, "
-            f"so shares are lower bounds). Most requested skills, as a share of those postings: {lst}")
+            f"so shares are lower bounds). Most requested skills, as a share of those postings: {lst}", names)
 
     if sen["n"]:
         mix = ", ".join(f"{k} {v}" for k, v in sen["distribution"].items())
