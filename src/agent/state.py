@@ -12,9 +12,8 @@ class AgentState(TypedDict, total=False):
     parsed_request: Optional[ParsedRequest]
     # human-in-the-loop
     clarifying_questions: list[str]
-    user_answers: dict[str, str]            # question -> answer
-    followup_used: bool                     # vague answer pe max 1 follow-up
-    # search
+    user_answers: dict[str, str] 
+    clarify_rounds: int                                
     search_plan: Optional[SearchPlan]
     retry_count: int
     postings: list[Posting]

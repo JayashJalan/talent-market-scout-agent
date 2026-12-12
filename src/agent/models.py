@@ -72,7 +72,7 @@ class ClarityResult(BaseModel):
 
 
 class SearchPlan(BaseModel):
-    title_variants: list[str] = Field(min_length=1, max_length=6)
+    title_variants: list[str] = Field(min_length=1)
     where: Optional[str] = None
     country: str
     max_days_old: int
@@ -85,3 +85,15 @@ class PostingExtraction(BaseModel):
     is_relevant: bool
     skills: list[str] = Field(default_factory=list)  # canonical, lowercase
     seniority: Optional[str] = None
+
+class PlanDraft(BaseModel):
+    """LLM sirf ye decide karta hai; days/target config se aate hain."""
+    title_variants: list[str] = Field(min_length=1)
+    where: Optional[str] = None
+    country: str
+    rationale: str
+
+
+class AnswerMerge(BaseModel):
+    parsed: ParsedRequest
+    assumptions: list[str] = Field(default_factory=list)

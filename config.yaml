@@ -9,6 +9,9 @@ search:
   min_postings: 30
   max_broaden_retries: 2
   default_max_days_old: 30
+  max_title_variants: 3
+clarify:
+  max_rounds: 2
 analysis:
   batch_size: 25
   max_concurrency: 3

@@ -19,8 +19,8 @@ REQUIRED_ENV = [
 class AdzunaCfg(BaseModel):
     base_url: str
     timeout_s: int = 20
-    supported_countries: list[str]
     max_retries: int = 4
+    supported_countries: list[str]
 
 
 class SearchCfg(BaseModel):
@@ -29,6 +29,11 @@ class SearchCfg(BaseModel):
     min_postings: int = 30
     max_broaden_retries: int = 2
     default_max_days_old: int = 30
+    max_title_variants: int = 3
+
+
+class ClarifyCfg(BaseModel):
+    max_rounds: int = 2
 
 
 class AnalysisCfg(BaseModel):
@@ -55,6 +60,7 @@ class LLMCfg(BaseModel):
 class Settings(BaseModel):
     adzuna: AdzunaCfg
     search: SearchCfg
+    clarify: ClarifyCfg
     analysis: AnalysisCfg
     salary: SalaryCfg
     confidence: ConfidenceCfg
