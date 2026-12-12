@@ -1,0 +1,27 @@
+from __future__ import annotations
+
+import operator
+from typing import Annotated, Any, Optional, TypedDict
+
+from .models import ParsedRequest, Posting, PostingExtraction, SearchPlan
+
+
+class AgentState(TypedDict, total=False):
+    # input
+    raw_request: str
+    parsed_request: Optional[ParsedRequest]
+    # human-in-the-loop
+    clarifying_questions: list[str]
+    user_answers: dict[str, str]            # question -> answer
+    followup_used: bool                     # vague answer pe max 1 follow-up
+    # search
+    search_plan: Optional[SearchPlan]
+    retry_count: int
+    postings: list[Posting]
+    fetch_errors: Annotated[list[str], operator.add]
+    # analysis (reducer: parallel Send nodes ek hi key me likhenge)
+    extractions: Annotated[list[PostingExtraction], operator.add]
+    aggregates: dict[str, Any]
+    # output
+    brief: Optional[dict[str, Any]]         # Brief model aage banega
+    run_notes: Annotated[list[str], operator.add]

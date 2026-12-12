@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+from pathlib import Path
+
+import yaml
+from dotenv import load_dotenv
+from pydantic import BaseModel
+
+ROOT = Path(__file__).resolve().parents[2]
+
+REQUIRED_ENV = [
+    "GROQ_API_KEY", "ADZUNA_APP_ID", "ADZUNA_APP_KEY",
+    "MODEL_PLANNER", "MODEL_EXTRACTOR", "MODEL_FALLBACK",
+]
+
+
+class AdzunaCfg(BaseModel):
+    base_url: str
+    timeout_s: int = 20
+    supported_countries: list[str]
+
+
+class SearchCfg(BaseModel):
+    results_per_page: int = 50
+    max_pages: int = 6
+    min_postings: int = 30
+    max_broaden_retries: int = 2
+    default_max_days_old: int = 30
+
+
+class AnalysisCfg(BaseModel):
+    batch_size: int = 25
+    max_concurrency: int = 3
+    skill_fuzzy_threshold: int = 90
+
+
+class SalaryCfg(BaseModel):
+    outlier_mad_threshold: float = 3.5
+
+
+class ConfidenceCfg(BaseModel):
+    high_min_n: int = 30
+    medium_min_n: int = 10
+    high_max_cv: float = 0.35
+
+
+class LLMCfg(BaseModel):
+    max_retries: int = 3
+    temperature: float = 0
+
+
+class Settings(BaseModel):
+    adzuna: AdzunaCfg
+    search: SearchCfg
+    analysis: AnalysisCfg
+    salary: SalaryCfg
+    confidence: ConfidenceCfg
+    llm: LLMCfg
+    # env
+    groq_api_key: str
+    adzuna_app_id: str
+    adzuna_app_key: str
+    model_planner: str
+    model_extractor: str
+    model_fallback: str
+
+
+@lru_cache
+def get_settings() -> Settings:
+    load_dotenv(ROOT / ".env")
+    missing = [k for k in REQUIRED_ENV if not os.getenv(k)]
+    if missing:
+        raise RuntimeError(f"Missing/empty env vars in .env: {', '.join(missing)}")
+    with open(ROOT / "config.yaml") as f:
+        cfg = yaml.safe_load(f)
+    return Settings(
+        **cfg,
+        groq_api_key=os.environ["GROQ_API_KEY"],
+        adzuna_app_id=os.environ["ADZUNA_APP_ID"],
+        adzuna_app_key=os.environ["ADZUNA_APP_KEY"],
+        model_planner=os.environ["MODEL_PLANNER"],
+        model_extractor=os.environ["MODEL_EXTRACTOR"],
+        model_fallback=os.environ["MODEL_FALLBACK"],
+    )

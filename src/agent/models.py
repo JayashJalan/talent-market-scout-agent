@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Literal, Optional
+
+from pydantic import BaseModel, Field, model_validator
+
+
+class Posting(BaseModel):
+    """Clean, normalized posting. Raw Adzuna JSON state me nahi jata."""
+    id: str
+    title: str
+    company: Optional[str] = None
+    location_area: list[str] = Field(default_factory=list)  # ["India","Karnataka","Bangalore"]
+    created: Optional[datetime] = None
+    salary_min: Optional[float] = None
+    salary_max: Optional[float] = None
+    salary_predicted: bool = False
+    salary_disclosed: bool = False   # min/max present AND not predicted
+    contract_time: Optional[str] = None
+    category: Optional[str] = None
+    snippet: str = ""                # Adzuna ~500 chars pe truncate karta hai
+    url: Optional[str] = None
+
+    @classmethod
+    def from_adzuna(cls, raw: dict[str, Any]) -> "Posting":
+        # salary_is_predicted string ("0"/"1") aata hai, bool() use karna galat hoga
+        predicted = str(raw.get("salary_is_predicted", "0")) == "1"
+        smin, smax = raw.get("salary_min"), raw.get("salary_max")
+        created = None
+        if raw.get("created"):
+            try:
+                created = datetime.fromisoformat(raw["created"].replace("Z", "+00:00"))
+            except ValueError:
+                created = None
+        return cls(
+            id=str(raw["id"]),
+            title=raw.get("title", "").strip(),
+            company=(raw.get("company") or {}).get("display_name"),
+            location_area=(raw.get("location") or {}).get("area", []),
+            created=created,
+            salary_min=smin,
+            salary_max=smax,
+            salary_predicted=predicted,
+            salary_disclosed=bool((smin or smax) and not predicted),
+            contract_time=raw.get("contract_time"),
+            category=(raw.get("category") or {}).get("label"),
+            snippet=raw.get("description", ""),
+            url=raw.get("redirect_url"),
+        )
+
+
+class ParsedRequest(BaseModel):
+    role: str
+    location: Optional[str] = None
+    country: Optional[str] = Field(None, description="ISO-2 lowercase, e.g. 'in', 'us'")
+    seniority: Optional[str] = None
+    remote: Optional[Literal["remote", "onsite", "hybrid", "any"]] = None
+    currency: Optional[str] = Field(None, description="ISO 4217, e.g. INR")
+
+
+class ClarityResult(BaseModel):
+    is_clear: bool
+    reasoning: str
+    questions: list[str] = Field(default_factory=list, max_length=3)
+
+    @model_validator(mode="after")
+    def _need_questions_if_unclear(self):
+        if not self.is_clear and not self.questions:
+            raise ValueError("Unclear request must include at least 1 question")
+        return self
+
+
+class SearchPlan(BaseModel):
+    title_variants: list[str] = Field(min_length=1, max_length=6)
+    where: Optional[str] = None
+    country: str
+    max_days_old: int
+    target_n: int
+
+
+class PostingExtraction(BaseModel):
+    """Ek posting ka LLM extraction (Send se parallel aayega)."""
+    posting_id: str
+    is_relevant: bool
+    skills: list[str] = Field(default_factory=list)  # canonical, lowercase
+    seniority: Optional[str] = None

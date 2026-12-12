@@ -1,12 +1,23 @@
+adzuna:
+  base_url: https://api.adzuna.com/v1/api/jobs
+  timeout_s: 20
+  supported_countries: [in, us, gb, au, ca, de, fr, sg]
 search:
-  results_per_page: 50
+  results_per_page: 50        # Adzuna ka max 50 hai
   max_pages: 6
   min_postings: 30
   max_broaden_retries: 2
+  default_max_days_old: 30
 analysis:
   batch_size: 25
   max_concurrency: 3
+  skill_fuzzy_threshold: 90   # rapidfuzz score, spelling variants merge ke liye
+salary:
+  outlier_mad_threshold: 3.5  # modified z-score, hourly/garbage values flag karne ke liye
+confidence:                   # starter values, write-up me justify karenge
+  high_min_n: 30
+  medium_min_n: 10
+  high_max_cv: 0.35           # consistency: std/mean se upar ho toh High nahi
 llm:
   max_retries: 3
-adzuna:
-  supported_countries: [in, us, gb, au, ca, de, fr, sg]
+  temperature: 0
