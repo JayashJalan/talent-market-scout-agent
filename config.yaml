@@ -1,0 +1,12 @@
+search:
+  results_per_page: 50
+  max_pages: 6
+  min_postings: 30
+  max_broaden_retries: 2
+analysis:
+  batch_size: 25
+  max_concurrency: 3
+llm:
+  max_retries: 3
+adzuna:
+  supported_countries: [in, us, gb, au, ca, de, fr, sg]

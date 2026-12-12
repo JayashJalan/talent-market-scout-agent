@@ -1,0 +1,11 @@
+langgraph
+langchain
+langchain-groq
+pydantic
+httpx
+tenacity
+python-dotenv
+rapidfuzz
+pyyaml
+pytest
+streamlit
