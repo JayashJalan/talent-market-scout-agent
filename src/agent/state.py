@@ -18,11 +18,13 @@ class AgentState(TypedDict, total=False):
     search_plan: Optional[SearchPlan]
     retry_count: int                        # broaden attempts
     postings: list[Posting]                 # deduped pool (sab fetched)
-    relevance: dict[str, bool]              # posting_id -> relevant? (har posting ek hi baar judge hoti hai)
+    relevance: dict[str, bool]              # judge hui postings; key absent = unverified
     fetch_errors: Annotated[list[str], operator.add]
     # analysis (reducer: parallel Send nodes ek hi key me likhenge)
     extractions: Annotated[list[PostingExtraction], operator.add]
-    aggregates: dict[str, Any]
+    skill_map: dict[str, str]               # raw skill -> canonical
+    aggregates: dict[str, Any]              # Python-computed stats + facts
     # output
-    brief: Optional[dict[str, Any]]
+    brief: Optional[dict[str, Any]]         # Brief.model_dump
+    brief_markdown: str
     run_notes: Annotated[list[str], operator.add]

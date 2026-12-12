@@ -1,0 +1,80 @@
+from datetime import datetime, timezone
+
+from src.agent.aggregate import (
+    build_aggregates, build_skill_map, confidence_for, ungrounded_numbers,
+)
+from src.agent.config import get_settings
+from src.agent.models import Posting, PostingExtraction
+
+CFG = get_settings()
+NOW = datetime(2026, 12, 12, tzinfo=timezone.utc)
+
+
+def _p(i, pay=None, predicted=False, company="A"):
+    return Posting(
+        id=str(i), title="Data Analyst", company=company,
+        salary_min=pay, salary_max=pay, salary_predicted=predicted,
+        salary_disclosed=bool(pay) and not predicted,
+    )
+
+
+def test_confidence_thresholds_and_cap():
+    c = CFG.confidence
+    assert confidence_for(c.high_min_n, CFG) == "High"
+    assert confidence_for(c.high_min_n, CFG, cv=c.high_max_cv + 0.1) == "Medium"   # mixed evidence
+    assert confidence_for(c.medium_min_n, CFG) == "Medium"
+    assert confidence_for(c.medium_min_n - 1, CFG) == "Low"
+    assert confidence_for(c.high_min_n, CFG, cap="Medium") == "Medium"
+
+
+def test_predicted_salary_is_not_disclosed_pay():
+    agg = build_aggregates([_p(1, pay=900000, predicted=True), _p(2)], [], {}, "INR", 30, CFG, NOW)
+    assert agg["salary"]["n_disclosed"] == 0 and agg["salary"]["median"] is None
+    assert not any(f["key"] == "salary_band" for f in agg["facts"])
+
+
+def test_salary_outlier_flagged_and_band_computed():
+    pays = [800000, 900000, 1000000, 850000, 950000, 900000, 880000, 920000, 50]   # 50 = garbage
+    rel = [_p(i, pay=v) for i, v in enumerate(pays)]
+    sal = build_aggregates(rel, [], {}, "INR", 30, CFG, NOW)["salary"]
+    assert sal["outliers_flagged"] == 1 and sal["n_used"] == 8
+    assert sal["median"] == 900000 and sal["currency"] == "INR"
+
+
+def test_skills_counted_once_per_posting_with_aliases():
+    rel = [_p(1), _p(2)]
+    ex = [
+        PostingExtraction(posting_id="1", skills=["postgres", "postgresql", "python"]),
+        PostingExtraction(posting_id="2", skills=["python"]),
+    ]
+    m = {"postgres": "PostgreSQL", "postgresql": "PostgreSQL", "python": "Python"}
+    sk = build_aggregates(rel, ex, m, "INR", 30, CFG, NOW)["skills"]
+    assert {x["skill"]: x["count"] for x in sk["top"]} == {"PostgreSQL": 1, "Python": 2}
+    assert sk["n_with_skills"] == 2
+
+
+def test_fuzzy_merge_merges_spelling_not_distinct_skills():
+    m = build_skill_map({"power bi": 5, "powerbi": 2, "java": 4, "javascript": 6}, [], 92)
+    assert m["power bi"] == m["powerbi"]
+    assert m["java"] != m["javascript"]
+
+
+def test_ungrounded_numbers():
+    assert ungrounded_numbers("12 of 37 postings (32.4%).", "12 of 37 postings 32.4%") == []
+    assert ungrounded_numbers("about 40 postings", "37 postings") == ["40"]
+
+
+def test_no_salary_means_no_salary_fact_and_clear_message():
+    agg = build_aggregates([_p(1), _p(2)], [], {}, "INR", 30, CFG, NOW)
+    keys = [f["key"] for f in agg["facts"]]
+    assert "salary_band" not in keys
+    pay = next(f for f in agg["facts"] if f["key"] == "pay_transparency")
+    assert "no salary band" in pay["display"]
+
+
+def test_every_fact_n_matches_its_evidence():
+    rel = [_p(i, pay=900000 + i * 1000, company=f"C{i % 3}") for i in range(12)]
+    ex = [PostingExtraction(posting_id=str(i), skills=["python"] if i % 2 else [], seniority="mid") for i in range(12)]
+    agg = build_aggregates(rel, ex, {"python": "Python"}, "INR", 30, CFG, NOW)
+    for f in agg["facts"]:
+        assert f["n"] == len(f["evidence_ids"]), f["key"]

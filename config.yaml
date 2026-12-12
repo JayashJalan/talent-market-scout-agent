@@ -3,35 +3,46 @@ adzuna:
   timeout_s: 20
   max_retries: 4
   supported_countries: [in, us, gb, au, ca, de, fr, sg]
+  currency_by_country: {in: INR, us: USD, gb: GBP, au: AUD, ca: CAD, de: EUR, fr: EUR, sg: SGD}
 search:
-  results_per_page: 50        # Adzuna ka max 50 hai
+  results_per_page: 50
   max_pages: 6
-  min_postings: 30            # relevant postings ka target (relevance filter ke BAAD)
+  min_postings: 30
   max_broaden_retries: 2
   default_max_days_old: 30
-  max_days_old_cap: 90        # broaden loop is se zyada purani postings nahi maangega
+  max_days_old_cap: 90
   max_title_variants: 3
-  max_fetch_rounds: 3         # tool-calling loop ke rounds
+  max_fetch_rounds: 3
 relevance:
   batch_size: 25
-  snippet_chars: 80           # title + category se judge hota hai, snippet sirf disambiguation ke liye
-  max_concurrency: 1          # rate limit theek ho toh 2 karke dekho
-  max_rounds: 3               # fail hue batches ko itni baar (aadha karke) dobara try karte hain
-  cooldown_s: 20              # rounds ke beech wait (rate-limit window ke liye)
-  llm_retries: 1              # ek call ke andar retries; baaki adaptive rounds sambhalte hain
-  max_unjudged_ratio: 0.5     # isse zyada pool unverified ho toh broaden skip
+  snippet_chars: 80
+  max_concurrency: 1
+  max_rounds: 3
+  cooldown_s: 20
+  llm_retries: 1
+  max_unjudged_ratio: 0.5
 clarify:
   max_rounds: 2
 analysis:
   batch_size: 25
-  max_concurrency: 3
-  skill_fuzzy_threshold: 90
+  max_concurrency: 2          # parallel extraction batches
+  llm_retries: 2
+  skill_fuzzy_threshold: 92   # rapidfuzz ratio; sirf typo/spelling safety-net
+  max_skills_per_posting: 12
+  max_skills_to_normalize: 150
+  top_n_skills: 10
+  top_n_employers: 5
+  top_n_titles: 5
+  fresh_days: 7
 salary:
   outlier_mad_threshold: 3.5
+  min_n_for_outliers: 8       # isse kam points par MAD bekaar hai
+  min_n_for_band: 3           # isse kam par salary band nahi
 confidence:
   high_min_n: 30
   medium_min_n: 10
   high_max_cv: 0.35
+  skills_cap: Medium          # snippets truncated hain, isliye skills/seniority insights Medium se upar nahi
 llm:
   max_retries: 3
   temperature: 0

@@ -3,7 +3,9 @@ from __future__ import annotations
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Send
 
+from .analysis_nodes import aggregate, extract_batch, normalize_skills, render, write_brief
 from .config import get_settings
 from .models import ParsedRequest, Posting, PostingExtraction, SearchPlan
 from .nodes import (
@@ -45,6 +47,16 @@ def route_after_relevance(state: AgentState) -> str:
     return "search_summary"
 
 
+def route_after_summary(state: AgentState):
+    """Relevant postings ko batches me todke parallel extraction (Send). Kuch nahi mila toh seedha aggregate."""
+    rel = relevant_postings(state)
+    if not rel:
+        return "aggregate"
+    size = max(1, get_settings().analysis.batch_size)
+    role = state["parsed_request"].role
+    return [Send("extract_batch", {"batch": rel[i : i + size], "role": role}) for i in range(0, len(rel), size)]
+
+
 def build_graph(checkpointer=None):
     g = StateGraph(AgentState)
     g.add_node("intake", intake)
@@ -56,6 +68,11 @@ def build_graph(checkpointer=None):
     g.add_node("relevance_filter", relevance_filter)
     g.add_node("broaden_search", broaden_search)
     g.add_node("search_summary", search_summary)
+    g.add_node("extract_batch", extract_batch)
+    g.add_node("normalize_skills", normalize_skills)
+    g.add_node("aggregate", aggregate)
+    g.add_node("write_brief", write_brief)
+    g.add_node("render", render)
 
     g.add_edge(START, "intake")
     g.add_edge("intake", "clarity_check")
@@ -72,5 +89,10 @@ def build_graph(checkpointer=None):
         {"broaden_search": "broaden_search", "search_summary": "search_summary"},
     )
     g.add_edge("broaden_search", "fetch_postings")
-    g.add_edge("search_summary", END)  # agle step me extract_batches yahan se judega
+    g.add_conditional_edges("search_summary", route_after_summary)
+    g.add_edge("extract_batch", "normalize_skills")  # saare parallel batches khatam hone ke baad
+    g.add_edge("normalize_skills", "aggregate")
+    g.add_edge("aggregate", "write_brief")
+    g.add_edge("write_brief", "render")
+    g.add_edge("render", END)
     return g.compile(checkpointer=checkpointer or make_checkpointer())

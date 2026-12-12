@@ -3,7 +3,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, model_validator
+
+Conf = Literal["High", "Medium", "Low"]
+Seniority = Literal["entry", "mid", "senior", "lead", "unspecified"]
 
 
 class Posting(BaseModel):
@@ -106,9 +109,91 @@ class BroadenDecision(BaseModel):
     rationale: str
 
 
-class PostingExtraction(BaseModel):
-    """Ek posting ka LLM extraction (Send se parallel aayega)."""
-    posting_id: str
-    is_relevant: bool
+# ---------- analysis ----------
+class PostingSkills(BaseModel):
+    no: int = Field(description="Posting number as listed")
     skills: list[str] = Field(default_factory=list)
-    seniority: Optional[str] = None
+    seniority: Seniority = "unspecified"
+
+
+class BatchExtraction(BaseModel):
+    items: list[PostingSkills] = Field(default_factory=list)
+
+
+class PostingExtraction(BaseModel):
+    """Ek posting ka extraction record (state me jata hai)."""
+    posting_id: str
+    skills: list[str] = Field(default_factory=list)
+    seniority: str = "unspecified"
+
+
+class SkillGroup(BaseModel):
+    canonical: str
+    members: list[str] = Field(default_factory=list)
+
+
+class SkillGroups(BaseModel):
+    groups: list[SkillGroup] = Field(default_factory=list)
+
+
+# ---------- brief ----------
+class InsightText(BaseModel):
+    fact_key: str
+    finding: str
+
+
+class BriefDraft(BaseModel):
+    """LLM ka output: sirf prose aur label. Numbers/confidence Python se aate hain."""
+    summary: str
+    insights: list[InsightText] = Field(default_factory=list)
+    job_title: str
+    outlook: Literal["Favourable", "Competitive", "Hard to fill"]
+    outlook_reason: str
+
+
+class SalaryBand(BaseModel):
+    low: float
+    high: float
+    median: float
+    currency: str
+    period: str
+    n: int
+
+
+class Insight(BaseModel):
+    topic: str
+    finding: str
+    confidence: Conf
+    n_postings: int
+    evidence_posting_ids: list[str] = Field(default_factory=list)
+
+
+class Recommendations(BaseModel):
+    job_title: str
+    salary_band: Optional[SalaryBand] = None
+    top_skills: list[str] = Field(default_factory=list)
+
+
+class HiringOutlook(BaseModel):
+    label: Literal["Favourable", "Competitive", "Hard to fill"]
+    reason: str
+
+
+class RunNotes(BaseModel):
+    questions_answers: dict[str, str] = Field(default_factory=dict)
+    postings_fetched: int = 0
+    postings_relevant: int = 0
+    postings_analysed: int = 0
+    notes: list[str] = Field(default_factory=list)
+
+
+class Brief(BaseModel):
+    role: str
+    location: Optional[str] = None
+    generated_on: str
+    summary: str
+    insights: list[Insight]
+    recommendations: Recommendations
+    hiring_outlook: HiringOutlook
+    run_notes: RunNotes
+    stats: dict[str, Any] = Field(default_factory=dict)

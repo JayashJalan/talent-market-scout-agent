@@ -1,8 +1,10 @@
-import sys
+import argparse
+import json
+import logging
 import time
 import uuid
-import logging
 from collections import Counter
+from pathlib import Path
 
 from langgraph.types import Command
 
@@ -14,7 +16,12 @@ for _noisy in ("httpx", "httpcore", "groq"):
 
 
 def main() -> None:
-    request = " ".join(sys.argv[1:]) or input("Hiring request: ")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("request", nargs="*")
+    ap.add_argument("--save", help="folder jahan brief.json, brief.md aur questions.json save hongi")
+    args = ap.parse_args()
+    request = " ".join(args.request) or input("Hiring request: ")
+
     graph = build_graph()
     cfg = {"configurable": {"thread_id": str(uuid.uuid4())}}
 
@@ -38,17 +45,25 @@ def main() -> None:
     unjudged = [p for p in posts if p.id not in verdicts]
 
     print(f"\nPostings: {len(posts)} fetched | {len(kept)} relevant | {len(dropped)} dropped | {len(unjudged)} unverified")
-    print("Kept titles   :", Counter(p.title for p in kept).most_common(8))
-    print("Dropped titles:", Counter(p.title for p in dropped).most_common(8))
-    print("Salary disclosed (relevant):", sum(p.salary_disclosed for p in kept), "/", len(kept))
+    print("Dropped titles:", Counter(p.title for p in dropped).most_common(6))
 
-    print("\n--- RUN NOTES ---")
-    for n in final.get("run_notes", []):
-        print("-", n)
+    if final.get("brief_markdown"):
+        print("\n" + "=" * 70 + "\n" + final["brief_markdown"])
+    else:
+        print("\n--- RUN NOTES ---")
+        for n in final.get("run_notes", []):
+            print("-", n)
     for e in final.get("fetch_errors", []):
         print("! FETCH:", e)
-    print("\nFINAL PLAN:", final.get("search_plan"))
     print(f"Elapsed: {elapsed:.0f}s")
+
+    if args.save and final.get("brief"):
+        out = Path(args.save)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "brief.json").write_text(json.dumps(final["brief"], indent=2, ensure_ascii=False))
+        (out / "brief.md").write_text(final["brief_markdown"])
+        (out / "questions.json").write_text(json.dumps(final.get("user_answers", {}), indent=2, ensure_ascii=False))
+        print(f"Saved to {out}/")
 
 
 if __name__ == "__main__":

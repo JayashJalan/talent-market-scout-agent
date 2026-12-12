@@ -21,6 +21,7 @@ class AdzunaCfg(BaseModel):
     timeout_s: int = 20
     max_retries: int = 4
     supported_countries: list[str]
+    currency_by_country: dict[str, str] = {}
 
 
 class SearchCfg(BaseModel):
@@ -50,18 +51,28 @@ class ClarifyCfg(BaseModel):
 
 class AnalysisCfg(BaseModel):
     batch_size: int = 25
-    max_concurrency: int = 3
-    skill_fuzzy_threshold: int = 90
+    max_concurrency: int = 2
+    llm_retries: int = 2
+    skill_fuzzy_threshold: int = 92
+    max_skills_per_posting: int = 12
+    max_skills_to_normalize: int = 150
+    top_n_skills: int = 10
+    top_n_employers: int = 5
+    top_n_titles: int = 5
+    fresh_days: int = 7
 
 
 class SalaryCfg(BaseModel):
     outlier_mad_threshold: float = 3.5
+    min_n_for_outliers: int = 8
+    min_n_for_band: int = 3
 
 
 class ConfidenceCfg(BaseModel):
     high_min_n: int = 30
     medium_min_n: int = 10
     high_max_cv: float = 0.35
+    skills_cap: str = "Medium"
 
 
 class LLMCfg(BaseModel):

@@ -35,3 +35,23 @@ BROADEN_SYSTEM = """A job search returned too few relevant postings. Decide how 
 3. where: a strictly larger region that contains the current location (for example a state for a city). Never a different place.
 Pick the lever most likely to add relevant postings without drifting from the role. Change at least one thing if any lever remains.
 rationale: one sentence."""
+
+EXTRACT_SYSTEM = """You extract structured facts from job posting snippets for labour-market analysis.
+Postings are numbered like [1], [2]. For EVERY posting return its number (no) and:
+skills: concrete skills named in the text: tools, technologies, techniques, certifications, domain skills. Lowercase, short standard names (for example "sql", "power bi"). Only what the text explicitly states; never infer. At most {max_skills}. Empty list if none are stated.
+seniority: one of entry, mid, senior, lead, unspecified, judged from the title and text.
+Snippets may be truncated; that is fine. Return exactly one item per posting."""
+
+NORMALIZE_SYSTEM = """You merge spelling variants and aliases of skill names.
+You get skill strings with posting counts. Return groups: canonical = the best standard display name (for example "PostgreSQL"); members = every listed string that means the same skill (for example "postgres", "postgresql", "psql"). Include the lowercase form of the canonical name in members.
+Merge only true aliases and spelling variants. Do NOT merge related but distinct skills (for example "java" and "javascript", "sql" and "mysql", "excel" and "power bi"). A listed string may appear in at most one group. Strings with no alias need no group."""
+
+BRIEF_SYSTEM = """You write a talent-market brief that a customer success manager can hand to a client.
+You receive computed facts (each has a key and a display line), hiring-outlook signals and the most common job titles. All numbers were computed by Python and are final.
+Rules:
+- Use ONLY numbers that appear in the facts or signals, copied exactly as written. Never round, convert, recompute or invent figures.
+- summary: 2-3 sentences on the market for this role and location.
+- insights: one entry per fact, using its exact fact_key; finding = one clear sentence in plain language that keeps the display line's figures.
+- job_title: choose the best title to advertise from the common titles listed.
+- outlook: exactly one of Favourable, Competitive, Hard to fill, judged ONLY from the demand-side signals. Favourable = plenty of talent relative to demand and standard pay is competitive; Competitive = many employers chasing the same profile; Hard to fill = scarce talent or high demand. You only see demand, so be conservative.
+- outlook_reason: one sentence."""

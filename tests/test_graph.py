@@ -1,13 +1,14 @@
+import re
 import uuid
 
 from langchain_core.messages import AIMessage
 from langgraph.types import Command
 
-from src.agent import nodes
+from src.agent import analysis_nodes, nodes
 from src.agent.graph import build_graph, route_after_relevance
 from src.agent.models import (
-    AnswerMerge, BroadenDecision, ClarityResult, ParsedRequest, PlanDraft,
-    Posting, RelevanceVerdict, SearchPlan,
+    AnswerMerge, BatchExtraction, BriefDraft, BroadenDecision, ClarityResult, InsightText,
+    ParsedRequest, PlanDraft, Posting, PostingSkills, RelevanceVerdict, SearchPlan, SkillGroup, SkillGroups,
 )
 
 
@@ -38,6 +39,18 @@ def _install(monkeypatch, clarity=None, broaden=None, per_title=35):
             return RelevanceVerdict(relevant=[int(i) for i in _ids(messages)])
         if schema is BroadenDecision:
             return next(broaden_it)
+        if schema is BatchExtraction:
+            nos = [int(n) for n in re.findall(r"^\[(\d+)\]", messages[-1].content, re.M)]
+            return BatchExtraction(items=[PostingSkills(no=n, skills=["python", "SQL"], seniority="mid") for n in nos])
+        if schema is SkillGroups:
+            return SkillGroups(groups=[SkillGroup(canonical="SQL", members=["sql"])])
+        if schema is BriefDraft:
+            facts = re.findall(r"^- (\w+): (.*)$", messages[-1].content, re.M)
+            return BriefDraft(
+                summary="A short summary.",
+                insights=[InsightText(fact_key=k, finding=d) for k, d in facts],
+                job_title="Software Engineer", outlook="Competitive", outlook_reason="Many employers compete.",
+            )
         raise AssertionError(schema)
 
     def fake_tools(messages, tools):
@@ -56,6 +69,7 @@ def _install(monkeypatch, clarity=None, broaden=None, per_title=35):
         return f"Fetched {len(posts)} unique postings", posts
 
     monkeypatch.setattr(nodes, "structured_call", fake_llm)
+    monkeypatch.setattr(analysis_nodes, "structured_call", fake_llm)
     monkeypatch.setattr(nodes, "tool_call_invoke", fake_tools)
     monkeypatch.setattr(nodes, "_run_search", fake_search)
 
@@ -64,14 +78,24 @@ def _cfg():
     return {"configurable": {"thread_id": str(uuid.uuid4())}}
 
 
-def test_clear_request_skips_pause_and_enforces_plan(monkeypatch):
+def test_clear_request_runs_end_to_end_with_grounded_brief(monkeypatch):
     _install(monkeypatch)
     g, cfg = build_graph(), _cfg()
     g.invoke({"raw_request": "Data Analyst, Bangalore"}, cfg)
     snap = g.get_state(cfg)
+    v = snap.values
     assert not snap.next
-    assert snap.values["retry_count"] == 0 and len(snap.values["postings"]) == 35
-    assert any("Enforced" in n for n in snap.values["run_notes"])  # model ke args plan se override hue
+    assert v["retry_count"] == 0 and len(v["postings"]) == 35
+    assert any("Enforced" in n for n in v["run_notes"])  # model ke args plan se override hue
+
+    b = v["brief"]
+    assert b["hiring_outlook"]["label"] == "Competitive"
+    assert {"SQL", "python"} <= set(b["recommendations"]["top_skills"])   # alias merge + once-per-posting
+    assert b["run_notes"]["postings_relevant"] == 35 and b["run_notes"]["postings_analysed"] == 35
+    # har insight ka n_postings uske evidence ids ke count se match kare
+    assert all(i["n_postings"] == len(i["evidence_posting_ids"]) for i in b["insights"])
+    assert not any("Number check" in n for n in b["run_notes"]["notes"])
+    assert "## Insights" in v["brief_markdown"]
 
 
 def test_ambiguous_request_pauses_and_resumes(monkeypatch):
@@ -91,7 +115,7 @@ def test_ambiguous_request_pauses_and_resumes(monkeypatch):
     snap = g.get_state(cfg)
     assert not snap.next
     assert snap.values["user_answers"] == {"Which engineering field?": "Software"}
-    assert snap.values["search_plan"] is not None
+    assert snap.values["brief"]["run_notes"]["questions_answers"] == {"Which engineering field?": "Software"}
 
 
 def test_clarification_loop_is_bounded(monkeypatch):
@@ -123,6 +147,7 @@ def test_broaden_loop_is_bounded_and_fallback_covers_titles(monkeypatch):
     assert len(v["postings"]) == 10                    # 2 titles x 5, dedupe ke baad
     assert any("fetched them directly" in n for n in v["run_notes"])   # model ne title skip kiya
     assert any("Below target" in n for n in v["run_notes"])
+    assert v["brief"] is not None                      # thin data par bhi brief bana
 
 
 def _relevance_state(n):
