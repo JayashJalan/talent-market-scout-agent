@@ -1,40 +1,77 @@
-# tests/test_graph.py
 import uuid
 
+from langchain_core.messages import AIMessage
 from langgraph.types import Command
 
 from src.agent import nodes
-from src.agent.graph import build_graph
-from src.agent.models import AnswerMerge, ClarityResult, ParsedRequest, PlanDraft
+from src.agent.graph import build_graph, route_after_relevance
+from src.agent.models import (
+    AnswerMerge, BroadenDecision, ClarityResult, ParsedRequest, PlanDraft,
+    Posting, RelevanceVerdict, SearchPlan,
+)
 
 
-def _fake(clarity_script):
-    it = iter(clarity_script)
+def _no_sleep(monkeypatch):
+    monkeypatch.setattr(nodes.time, "sleep", lambda s: None)
 
-    def fake(schema, messages, role="planner"):
+
+def _ids(messages):
+    lines = messages[-1].content.splitlines()
+    return [ln.split(" | ")[0] for ln in lines if " | " in ln and not ln.startswith("Postings")]
+
+
+def _install(monkeypatch, clarity=None, broaden=None, per_title=35):
+    _no_sleep(monkeypatch)
+    clarity_it = iter(clarity or [ClarityResult(is_clear=True, reasoning="ok")])
+    broaden_it = iter(broaden or [])
+
+    def fake_llm(schema, messages, role="planner", **kw):
         if schema is ParsedRequest:
             return ParsedRequest(role="Engineer", location="Texas")
         if schema is ClarityResult:
-            return next(it)
+            return next(clarity_it)
         if schema is AnswerMerge:
             return AnswerMerge(parsed=ParsedRequest(role="Software Engineer", location="Texas", country="us"))
         if schema is PlanDraft:
             return PlanDraft(title_variants=["Software Engineer"], where="Texas", country="us", rationale="r")
+        if schema is RelevanceVerdict:
+            return RelevanceVerdict(relevant=[int(i) for i in _ids(messages)])
+        if schema is BroadenDecision:
+            return next(broaden_it)
         raise AssertionError(schema)
 
-    return fake
+    def fake_tools(messages, tools):
+        # model hamesha ek hi title maangta hai, aur galat max_days_old ke saath
+        return AIMessage(content="", tool_calls=[{
+            "name": "search_jobs",
+            "args": {"title": "Software Engineer", "country": "us", "max_days_old": 7},
+            "id": "c1", "type": "tool_call",
+        }])
+
+    def fake_search(plan, title, call_id):
+        posts = [
+            Posting(id=f"{title}-{i}", title=title, company=f"{title}-{i}", location_area=["USA", "Texas"])
+            for i in range(per_title)
+        ]
+        return f"Fetched {len(posts)} unique postings", posts
+
+    monkeypatch.setattr(nodes, "structured_call", fake_llm)
+    monkeypatch.setattr(nodes, "tool_call_invoke", fake_tools)
+    monkeypatch.setattr(nodes, "_run_search", fake_search)
 
 
 def _cfg():
     return {"configurable": {"thread_id": str(uuid.uuid4())}}
 
 
-def test_clear_request_skips_pause(monkeypatch):
-    monkeypatch.setattr(nodes, "structured_call", _fake([ClarityResult(is_clear=True, reasoning="ok")]))
+def test_clear_request_skips_pause_and_enforces_plan(monkeypatch):
+    _install(monkeypatch)
     g, cfg = build_graph(), _cfg()
     g.invoke({"raw_request": "Data Analyst, Bangalore"}, cfg)
     snap = g.get_state(cfg)
-    assert not snap.next and snap.values["search_plan"].country == "us"
+    assert not snap.next
+    assert snap.values["retry_count"] == 0 and len(snap.values["postings"]) == 35
+    assert any("Enforced" in n for n in snap.values["run_notes"])  # model ke args plan se override hue
 
 
 def test_ambiguous_request_pauses_and_resumes(monkeypatch):
@@ -42,7 +79,7 @@ def test_ambiguous_request_pauses_and_resumes(monkeypatch):
         ClarityResult(is_clear=False, reasoning="r", questions=["Which engineering field?"]),
         ClarityResult(is_clear=True, reasoning="ok"),
     ]
-    monkeypatch.setattr(nodes, "structured_call", _fake(script))
+    _install(monkeypatch, clarity=script)
     g, cfg = build_graph(), _cfg()
     g.invoke({"raw_request": "Engineer, Texas"}, cfg)
 
@@ -62,7 +99,7 @@ def test_clarification_loop_is_bounded(monkeypatch):
         ClarityResult(is_clear=False, reasoning="r", questions=["q1?"]),
         ClarityResult(is_clear=False, reasoning="r", questions=["q2?"]),
     ]
-    monkeypatch.setattr(nodes, "structured_call", _fake(script))
+    _install(monkeypatch, clarity=script)
     g, cfg = build_graph(), _cfg()
     g.invoke({"raw_request": "x"}, cfg)
     g.invoke(Command(resume=["a"]), cfg)
@@ -70,3 +107,63 @@ def test_clarification_loop_is_bounded(monkeypatch):
     g.invoke(Command(resume=["b"]), cfg)
     snap = g.get_state(cfg)
     assert not snap.next and snap.values["search_plan"] is not None  # 3rd pause nahi aaya
+
+
+def test_broaden_loop_is_bounded_and_fallback_covers_titles(monkeypatch):
+    broaden = [
+        BroadenDecision(add_title_variants=["Software Developer"], rationale="adjacent title"),
+        BroadenDecision(max_days_old=60, rationale="wider window"),
+    ]
+    _install(monkeypatch, broaden=broaden, per_title=5)
+    g, cfg = build_graph(), _cfg()
+    g.invoke({"raw_request": "Software Engineer, Texas"}, cfg)
+    v = g.get_state(cfg).values
+    assert v["retry_count"] == 2                       # max_broaden_retries pe ruka
+    assert v["search_plan"].max_days_old == 60
+    assert len(v["postings"]) == 10                    # 2 titles x 5, dedupe ke baad
+    assert any("fetched them directly" in n for n in v["run_notes"])   # model ne title skip kiya
+    assert any("Below target" in n for n in v["run_notes"])
+
+
+def _relevance_state(n):
+    return {
+        "parsed_request": ParsedRequest(role="X"),
+        "search_plan": SearchPlan(title_variants=["X"], country="us", max_days_old=30, target_n=10),
+        "postings": [Posting(id=str(i), title="X") for i in range(n)],
+        "relevance": {},
+    }
+
+
+def test_relevance_failure_excludes_unverified(monkeypatch):
+    _no_sleep(monkeypatch)
+
+    def boom(schema, messages, role="planner", **kw):
+        raise RuntimeError("LLM call failed: m#1:RateLimitError")
+
+    monkeypatch.setattr(nodes, "structured_call", boom)
+    state = _relevance_state(2)
+    out = nodes.relevance_filter(state)
+    assert out["relevance"] == {}                                   # kuch judge nahi hua
+    assert nodes.relevant_postings({**state, **out}) == []          # unverified relevant nahi gine jaate
+    assert any("could not verify" in n and "RateLimitError" in n for n in out["run_notes"])
+
+
+def test_relevance_failed_batch_recovers_via_split(monkeypatch):
+    _no_sleep(monkeypatch)
+
+    def flaky(schema, messages, role="planner", **kw):
+        ids = _ids(messages)
+        if len(ids) > 2:                                            # bada batch fail, chhota pass
+            raise RuntimeError("LLM call failed: m#1:RateLimitError")
+        return RelevanceVerdict(relevant=[int(i) for i in ids])
+
+    monkeypatch.setattr(nodes, "structured_call", flaky)
+    state = _relevance_state(4)
+    out = nodes.relevance_filter(state)
+    assert out["relevance"] == {"0": True, "1": True, "2": True, "3": True}
+    assert any("recovered by retry" in n for n in out["run_notes"])
+
+
+def test_router_skips_broaden_when_verification_is_the_bottleneck():
+    state = {"postings": [Posting(id=str(i), title="X") for i in range(10)], "relevance": {}, "retry_count": 0}
+    assert route_after_relevance(state) == "search_summary"

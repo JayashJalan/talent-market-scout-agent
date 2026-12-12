@@ -12,15 +12,17 @@ class AgentState(TypedDict, total=False):
     parsed_request: Optional[ParsedRequest]
     # human-in-the-loop
     clarifying_questions: list[str]
-    user_answers: dict[str, str] 
-    clarify_rounds: int                                
+    user_answers: dict[str, str]            # question -> answer
+    clarify_rounds: int                     # config.clarify.max_rounds se cap
+    # search
     search_plan: Optional[SearchPlan]
-    retry_count: int
-    postings: list[Posting]
+    retry_count: int                        # broaden attempts
+    postings: list[Posting]                 # deduped pool (sab fetched)
+    relevance: dict[str, bool]              # posting_id -> relevant? (har posting ek hi baar judge hoti hai)
     fetch_errors: Annotated[list[str], operator.add]
     # analysis (reducer: parallel Send nodes ek hi key me likhenge)
     extractions: Annotated[list[PostingExtraction], operator.add]
     aggregates: dict[str, Any]
     # output
-    brief: Optional[dict[str, Any]]         # Brief model aage banega
+    brief: Optional[dict[str, Any]]
     run_notes: Annotated[list[str], operator.add]

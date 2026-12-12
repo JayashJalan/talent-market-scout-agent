@@ -29,7 +29,19 @@ class SearchCfg(BaseModel):
     min_postings: int = 30
     max_broaden_retries: int = 2
     default_max_days_old: int = 30
+    max_days_old_cap: int = 90
     max_title_variants: int = 3
+    max_fetch_rounds: int = 3
+
+
+class RelevanceCfg(BaseModel):
+    batch_size: int = 25
+    snippet_chars: int = 80
+    max_concurrency: int = 1
+    max_rounds: int = 3
+    cooldown_s: int = 20
+    llm_retries: int = 1
+    max_unjudged_ratio: float = 0.5
 
 
 class ClarifyCfg(BaseModel):
@@ -55,11 +67,14 @@ class ConfidenceCfg(BaseModel):
 class LLMCfg(BaseModel):
     max_retries: int = 3
     temperature: float = 0
+    structured_method: str = "json_schema"
+    timeout_s: int = 45
 
 
 class Settings(BaseModel):
     adzuna: AdzunaCfg
     search: SearchCfg
+    relevance: RelevanceCfg
     clarify: ClarifyCfg
     analysis: AnalysisCfg
     salary: SalaryCfg

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class Posting(BaseModel):
@@ -11,7 +11,7 @@ class Posting(BaseModel):
     id: str
     title: str
     company: Optional[str] = None
-    location_area: list[str] = Field(default_factory=list)  # ["India","Karnataka","Bangalore"]
+    location_area: list[str] = Field(default_factory=list)
     created: Optional[datetime] = None
     salary_min: Optional[float] = None
     salary_max: Optional[float] = None
@@ -71,21 +71,6 @@ class ClarityResult(BaseModel):
         return self
 
 
-class SearchPlan(BaseModel):
-    title_variants: list[str] = Field(min_length=1)
-    where: Optional[str] = None
-    country: str
-    max_days_old: int
-    target_n: int
-
-
-class PostingExtraction(BaseModel):
-    """Ek posting ka LLM extraction (Send se parallel aayega)."""
-    posting_id: str
-    is_relevant: bool
-    skills: list[str] = Field(default_factory=list)  # canonical, lowercase
-    seniority: Optional[str] = None
-
 class PlanDraft(BaseModel):
     """LLM sirf ye decide karta hai; days/target config se aate hain."""
     title_variants: list[str] = Field(min_length=1)
@@ -97,3 +82,33 @@ class PlanDraft(BaseModel):
 class AnswerMerge(BaseModel):
     parsed: ParsedRequest
     assumptions: list[str] = Field(default_factory=list)
+
+
+class SearchPlan(BaseModel):
+    title_variants: list[str] = Field(min_length=1)
+    where: Optional[str] = None
+    country: str
+    max_days_old: int
+    target_n: int
+
+
+class RelevanceVerdict(BaseModel):
+    relevant: list[int] = Field(
+        default_factory=list,
+        description="Numbers (as listed) of the postings that are relevant",
+    )
+
+
+class BroadenDecision(BaseModel):
+    add_title_variants: list[str] = Field(default_factory=list)
+    max_days_old: Optional[int] = None
+    where: Optional[str] = Field(None, description="Strictly larger region containing the current location")
+    rationale: str
+
+
+class PostingExtraction(BaseModel):
+    """Ek posting ka LLM extraction (Send se parallel aayega)."""
+    posting_id: str
+    is_relevant: bool
+    skills: list[str] = Field(default_factory=list)
+    seniority: Optional[str] = None

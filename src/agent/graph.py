@@ -4,8 +4,12 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 
+from .config import get_settings
 from .models import ParsedRequest, Posting, PostingExtraction, SearchPlan
-from .nodes import apply_answers, ask_user, clarity_check, intake, plan_search
+from .nodes import (
+    apply_answers, ask_user, broaden_search, clarity_check, fetch_postings, intake,
+    plan_search, relevance_filter, relevant_postings, search_summary, unjudged_postings,
+)
 from .state import AgentState
 
 # State me jo Pydantic models jaate hain, checkpoint unhe safely deserialize kare
@@ -17,12 +21,28 @@ def make_checkpointer() -> MemorySaver:
     try:
         return MemorySaver(serde=JsonPlusSerializer(allowed_msgpack_modules=allowed))
     except TypeError:
-        # purane langgraph version me ye argument nahi hota; tab sirf warning aayegi
         return MemorySaver()
 
 
 def route_after_clarity(state: AgentState) -> str:
     return "ask_user" if state.get("clarifying_questions") else "plan_search"
+
+
+def route_after_plan(state: AgentState) -> str:
+    return "fetch_postings" if state.get("search_plan") else END
+
+
+def route_after_relevance(state: AgentState) -> str:
+    """Decision #2: enough postings? Count sirf verified-relevant postings ka hai."""
+    s = get_settings()
+    if len(relevant_postings(state)) >= s.search.min_postings:
+        return "search_summary"
+    pool = state.get("postings", [])
+    if pool and len(unjudged_postings(state)) / len(pool) > s.relevance.max_unjudged_ratio:
+        return "search_summary"  # bottleneck verification hai; aur fetch karne se nahi sudhrega
+    if state.get("retry_count", 0) < s.search.max_broaden_retries:
+        return "broaden_search"
+    return "search_summary"
 
 
 def build_graph(checkpointer=None):
@@ -32,6 +52,10 @@ def build_graph(checkpointer=None):
     g.add_node("ask_user", ask_user)
     g.add_node("apply_answers", apply_answers)
     g.add_node("plan_search", plan_search)
+    g.add_node("fetch_postings", fetch_postings)
+    g.add_node("relevance_filter", relevance_filter)
+    g.add_node("broaden_search", broaden_search)
+    g.add_node("search_summary", search_summary)
 
     g.add_edge(START, "intake")
     g.add_edge("intake", "clarity_check")
@@ -40,5 +64,13 @@ def build_graph(checkpointer=None):
     )
     g.add_edge("ask_user", "apply_answers")
     g.add_edge("apply_answers", "clarity_check")
-    g.add_edge("plan_search", END)  # agle step me fetch_postings aayega
+    g.add_conditional_edges("plan_search", route_after_plan, {"fetch_postings": "fetch_postings", END: END})
+    g.add_edge("fetch_postings", "relevance_filter")
+    g.add_conditional_edges(
+        "relevance_filter",
+        route_after_relevance,
+        {"broaden_search": "broaden_search", "search_summary": "search_summary"},
+    )
+    g.add_edge("broaden_search", "fetch_postings")
+    g.add_edge("search_summary", END)  # agle step me extract_batches yahan se judega
     return g.compile(checkpointer=checkpointer or make_checkpointer())
