@@ -20,6 +20,7 @@ class AdzunaCfg(BaseModel):
     base_url: str
     timeout_s: int = 20
     supported_countries: list[str]
+    max_retries: int = 4
 
 
 class SearchCfg(BaseModel):

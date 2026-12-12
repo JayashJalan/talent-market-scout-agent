@@ -1,6 +1,7 @@
 adzuna:
   base_url: https://api.adzuna.com/v1/api/jobs
   timeout_s: 20
+  max_retries: 4
   supported_countries: [in, us, gb, au, ca, de, fr, sg]
 search:
   results_per_page: 50        # Adzuna ka max 50 hai
