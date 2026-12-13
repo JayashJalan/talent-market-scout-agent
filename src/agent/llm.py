@@ -13,6 +13,11 @@ from pydantic import BaseModel
 
 from .config import get_settings
 
+try:  # langchain-core >= 0.3.49
+    from langchain_core.callbacks import UsageMetadataCallbackHandler
+except ImportError:  # purana version: asli usage nahi milegi, estimate chalega
+    UsageMetadataCallbackHandler = None
+
 log = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
 
@@ -34,7 +39,10 @@ def parse_rate_limit(message: str) -> tuple[Optional[int], Optional[float]]:
 
 
 class TokenPacer:
-    """Model-wise 60s sliding-window token budget. 429 se provider ki asli limit seekhta hai."""
+    """Model-wise 60s sliding-window token budget.
+    - Har call ki usage record hoti hai, limit pata ho ya nahi (baad me seekhi limit ke saath window pehle se bhari rehti hai).
+    - 429 message se provider ki asli limit seekhta hai.
+    - Call ke baad settle() estimate ko asli usage se badal deta hai."""
 
     def __init__(
         self,
@@ -43,7 +51,7 @@ class TokenPacer:
     ):
         self._clock, self._sleep = clock, sleep
         self._lock = threading.Lock()
-        self._events: dict[str, deque] = defaultdict(deque)
+        self._events: dict[str, deque] = defaultdict(deque)  # entries: [timestamp, tokens]
         self._learned: dict[str, int] = {}
 
     def limit_for(self, model: str) -> int:
@@ -53,34 +61,53 @@ class TokenPacer:
     def learn(self, model: str, limit: int) -> None:
         self._learned[model] = limit
 
+    def _budget(self, model: str) -> int:
+        limit = self.limit_for(model)
+        return max(1, int(limit * get_settings().llm.tpm_safety)) if limit > 0 else 0
+
+    @staticmethod
+    def _trim(q: deque, now: float) -> None:
+        while q and now - q[0][0] >= 60:
+            q.popleft()
+
     def acquire(self, model: str, tokens: int) -> float:
         """Budget milne tak sota hai. Returns kitni der wait kiya (seconds)."""
-        limit = self.limit_for(model)
-        if limit <= 0:
-            return 0.0
-        budget = max(1, int(limit * get_settings().llm.tpm_safety))
-        tokens = min(tokens, budget)  # budget se bada request akela window me jaa sakta hai
         waited = 0.0
         while True:
             with self._lock:
                 now = self._clock()
                 q = self._events[model]
-                while q and now - q[0][0] >= 60:
-                    q.popleft()
-                used = sum(t for _, t in q)
-                if used + tokens <= budget:
-                    q.append((now, tokens))
+                self._trim(q, now)
+                budget = self._budget(model)
+                if budget <= 0:                      # limit abhi pata nahi: wait nahi, par usage record karo
+                    q.append([now, tokens])
                     return waited
-                need, freed, wait = used + tokens - budget, 0, 0.0
-                for ts, t in q:
-                    freed += t
+                t = min(tokens, budget)              # budget se bada request khali window me akela jaa sakta hai
+                used = sum(e[1] for e in q)
+                if used + t <= budget:
+                    q.append([now, t])
+                    return waited
+                need, freed, wait = used + t - budget, 0, 0.0
+                for ts, tk in q:
+                    freed += tk
                     wait = ts + 60 - now
                     if freed >= need:
                         break
             wait = max(wait, 0.05)
-            log.info("[pace] %s: waiting %.0fs for the token budget (%d tokens/min)", model, wait, limit)
+            log.info("[pace] %s: waiting %.0fs for the token budget (%d tokens/min)", model, wait, self.limit_for(model))
             self._sleep(wait)
             waited += wait
+
+    def settle(self, model: str, reserved: int, actual: int) -> None:
+        """Reserve kiye estimate ki jagah asli usage rakhta hai."""
+        with self._lock:
+            budget = self._budget(model)
+            rec = min(reserved, budget) if budget > 0 else reserved
+            for e in reversed(self._events[model]):
+                if e[1] == rec:
+                    e[1] = actual
+                    return
+            self._events[model].append([self._clock(), actual])
 
 
 _PACER = TokenPacer()
@@ -100,6 +127,16 @@ def estimate_tokens(messages: list) -> int:
     c = get_settings().llm
     chars = sum(len(_text_of(m)) for m in messages)
     return int(chars / c.chars_per_token) + c.completion_reserve_tokens
+
+
+def _actual_tokens(cb) -> Optional[int]:
+    if cb is None:
+        return None
+    try:
+        total = sum(int(v.get("total_tokens", 0)) for v in cb.usage_metadata.values())
+    except Exception:
+        return None
+    return total or None
 
 
 def _chain_of_models(primary: str) -> list[str]:
@@ -148,10 +185,14 @@ def structured_call(
         for attempt in range(1, attempts + 1):
             _PACER.acquire(model, tokens)
             t0 = time.perf_counter()
+            cb = UsageMetadataCallbackHandler() if UsageMetadataCallbackHandler else None
             try:
-                result = chain.invoke(messages)
+                result = chain.invoke(messages, config={"callbacks": [cb]} if cb else None)
                 if result is None:
                     raise ValueError("empty structured output")
+                actual = _actual_tokens(cb)
+                if actual:
+                    _PACER.settle(model, tokens, actual)
                 log.info("[llm] %s ok in %.1fs (%s)", model, time.perf_counter() - t0, schema.__name__)
                 return result
             except Exception as e:  # malformed JSON, validation, 400/404, 429, timeout
@@ -174,6 +215,9 @@ def tool_call_invoke(messages: list, tools: list) -> AIMessage:
             t0 = time.perf_counter()
             try:
                 out = llm.invoke(messages)
+                actual = (getattr(out, "usage_metadata", None) or {}).get("total_tokens")
+                if actual:
+                    _PACER.settle(model, tokens, int(actual))
                 log.info("[llm] %s tool-call ok in %.1fs", model, time.perf_counter() - t0)
                 return out
             except Exception as e:

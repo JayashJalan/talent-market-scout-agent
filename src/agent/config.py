@@ -31,6 +31,7 @@ class SearchCfg(BaseModel):
     max_broaden_retries: int = 2
     default_max_days_old: int = 30
     max_days_old_cap: int = 90
+    initial_title_variants: int = 1
     max_title_variants: int = 3
     max_fetch_rounds: int = 3
 
@@ -57,6 +58,8 @@ class AnalysisCfg(BaseModel):
     llm_retries: int = 2
     max_extract_rounds: int = 3
     snippet_chars: int = 500
+    normalize_chunk: int = 50
+    max_normalize_rounds: int = 3
     skill_fuzzy_threshold: int = 92
     max_skills_per_posting: int = 12
     max_skills_to_normalize: int = 120
@@ -68,6 +71,12 @@ class AnalysisCfg(BaseModel):
     must_mention_skills: int = 5
     max_listed_drops: int = 15
     fresh_days: int = 7
+
+
+class OutlookCfg(BaseModel):
+    hard_min_postings: int = 150
+    favourable_max_postings: int = 15
+    competitive_min_employers: int = 10
 
 
 class SalaryCfg(BaseModel):
@@ -91,9 +100,9 @@ class LLMCfg(BaseModel):
     timeout_s: int = 45
     tpm_limits: dict[str, int] = {}
     default_tpm: int = 0
-    tpm_safety: float = 0.85
+    tpm_safety: float = 0.8
     chars_per_token: float = 4.0
-    completion_reserve_tokens: int = 250
+    completion_reserve_tokens: int = 600
     max_rate_limit_wait_s: int = 30
 
 
@@ -103,6 +112,7 @@ class Settings(BaseModel):
     relevance: RelevanceCfg
     clarify: ClarifyCfg
     analysis: AnalysisCfg
+    outlook: OutlookCfg
     salary: SalaryCfg
     confidence: ConfidenceCfg
     llm: LLMCfg

@@ -127,14 +127,14 @@ class PostingExtraction(BaseModel):
     seniority: str = "unspecified"
 
 
-class SkillGroup(BaseModel):
-    canonical: str
-    members: list[str] = Field(default_factory=list)
+class SkillDecision(BaseModel):
+    raw: str = Field(description="The listed skill string, copied exactly")
+    name: str = Field(description="Proper display form; aliases of one skill share the identical name")
+    drop: bool = False
 
 
-class SkillGroups(BaseModel):
-    groups: list[SkillGroup] = Field(default_factory=list)
-    drop: list[str] = Field(default_factory=list)
+class SkillDecisions(BaseModel):
+    items: list[SkillDecision] = Field(default_factory=list)
 
 
 # ---------- brief ----------
@@ -144,11 +144,10 @@ class InsightText(BaseModel):
 
 
 class BriefDraft(BaseModel):
-    """LLM ka output: sirf prose aur label. Numbers/confidence Python se aate hain."""
+    """LLM ka output: sirf prose. Numbers, confidence aur outlook label Python se aate hain."""
     summary: str
     insights: list[InsightText] = Field(default_factory=list)
     job_title: str
-    outlook: Literal["Favourable", "Competitive", "Hard to fill"]
     outlook_reason: str
 
 

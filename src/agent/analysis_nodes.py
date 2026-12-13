@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 import threading
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import TypedDict
 
@@ -15,7 +15,7 @@ from .config import get_settings
 from .llm import structured_call
 from .models import (
     BatchExtraction, Brief, BriefDraft, HiringOutlook, Insight, InsightText, ParsedRequest,
-    Posting, PostingExtraction, Recommendations, RunNotes, SalaryBand, SkillGroups,
+    Posting, PostingExtraction, Recommendations, RunNotes, SalaryBand, SkillDecisions,
 )
 from .nodes import relevant_postings
 from .prompts import BRIEF_SYSTEM, EXTRACT_SYSTEM, NORMALIZE_SYSTEM
@@ -61,6 +61,10 @@ def _split(batch: list[Posting]) -> list[list[Posting]]:
         return [batch]
     mid = (len(batch) + 1) // 2
     return [batch[:mid], batch[mid:]]
+
+
+def _chunk_list(items: list[str], size: int) -> list[list[str]]:
+    return [items[i : i + size] for i in range(0, len(items), max(1, size))]
 
 
 # ---------- extraction (parallel via Send) ----------
@@ -141,45 +145,80 @@ def extract_batch(payload: BatchPayload) -> dict:
     return {"extractions": list(done.values()), "run_notes": notes}
 
 
-# ---------- alias merge + display names ----------
+# ---------- skill cleanup: har skill ka display name + drop decision ----------
+def _decide(chunk: list[str], counts: Counter, role: str) -> dict[str, tuple[str, bool]]:
+    """Ek chunk ke liye {raw: (display_name, drop)}. Sirf wahi raws jo chunk me the; invented ya duplicate ignore."""
+    s = get_settings()
+    try:
+        res = structured_call(
+            SkillDecisions,
+            [
+                SystemMessage(NORMALIZE_SYSTEM.format(role=role)),
+                HumanMessage("Skills (name | postings):\n" + "\n".join(f"{k} | {counts[k]}" for k in chunk)),
+            ],
+            role="planner",
+            retries=s.analysis.llm_retries,
+        )
+    except RuntimeError:
+        return {}
+    allowed = set(chunk)
+    out: dict[str, tuple[str, bool]] = {}
+    for it in res.items:
+        key = it.raw.strip().lower()
+        name = it.name.strip()
+        if key in allowed and key not in out and (name or it.drop):
+            out[key] = (name, it.drop)
+    return out
+
+
 def normalize_skills(state: AgentState) -> dict:
     s = get_settings()
     ex = by_id(state.get("extractions", []))
-    counts = Counter(sk for e in ex.values() for sk in set(e.skills))
+    # posting me ek baar gino; dict.fromkeys order stable rakhta hai (set ka order har run me badalta hai)
+    counts = Counter(sk for e in ex.values() for sk in dict.fromkeys(e.skills))
     if not counts:
         return {"skill_map": {}, "run_notes": [f"Skills: no postings had extractable skills (0 of {len(ex)})"]}
     role = state["parsed_request"].role
-    top = [k for k, _ in counts.most_common(s.analysis.max_skills_to_normalize)]
-    groups: list[tuple[str, list[str]]] = []
-    drops: list[str] = []
-    notes: list[str] = []
-    try:
-        res = structured_call(
-            SkillGroups,
-            [
-                SystemMessage(NORMALIZE_SYSTEM.format(role=role)),
-                HumanMessage("Skills (name | postings):\n" + "\n".join(f"{k} | {counts[k]}" for k in top)),
-            ],
-            role="planner",
-        )
-        groups = [(g.canonical, g.members) for g in res.groups]
-        drops = list(res.drop)
-    except RuntimeError:
-        notes.append("Skill cleanup by the LLM failed; only fuzzy matching was applied and skill names keep their raw form")
-    mapping = build_skill_map(dict(counts), groups, s.analysis.skill_fuzzy_threshold, drops=drops)
-    kept = {v for v in mapping.values() if v}
-    dropped = sorted((r for r, v in mapping.items() if not v), key=lambda r: -counts[r])
-    with_raw = sum(1 for e in ex.values() if e.skills)
+    # zyada frequent pehle; ties naam se, taaki har run me chunks aur order same rahein
+    top = sorted(counts, key=lambda k: (-counts[k], k))[: s.analysis.max_skills_to_normalize]
 
-    notes.append(
+    decided: dict[str, tuple[str, bool]] = {}
+    pending = top
+    rounds_used = 0
+    for round_no in range(1, s.analysis.max_normalize_rounds + 1):
+        rounds_used = round_no
+        nxt: list[str] = []
+        for chunk in _chunk_list(pending, s.analysis.normalize_chunk):
+            got = _decide(chunk, counts, role)
+            decided.update(got)
+            nxt.extend(k for k in chunk if k not in got)  # model ne skip ki, agle round me dobara
+        pending = nxt
+        if not pending:
+            break
+
+    by_name: dict[str, list[str]] = defaultdict(list)
+    drops: list[str] = []
+    for raw, (name, drop) in decided.items():
+        if drop or not name:
+            drops.append(raw)
+        else:
+            by_name[name].append(raw)
+    mapping = build_skill_map(dict(counts), list(by_name.items()), s.analysis.skill_fuzzy_threshold, drops=drops)
+
+    kept = {v for v in mapping.values() if v}
+    dropped = sorted((r for r, v in mapping.items() if not v), key=lambda r: (-counts[r], r))
+    with_raw = sum(1 for e in ex.values() if e.skills)
+    notes = [
         f"Skills: {with_raw} of {len(ex)} postings had extractable skills before cleanup; "
         f"{len(counts)} distinct raw skills became {len(kept)} canonical skills ({len(dropped)} dropped)"
-    )
+    ]
     if dropped:
         cap = s.analysis.max_listed_drops
         listed = ", ".join(f"{r} ({counts[r]})" for r in dropped[:cap])
         more = f" and {len(dropped) - cap} more" if len(dropped) > cap else ""
         notes.append(f"Skills dropped as not concrete for this role: {listed}{more}")
+    if pending:
+        notes.append(f"Skill cleanup: {len(pending)} skills were left unchanged because the model skipped them after {rounds_used} round(s)")
     return {"skill_map": mapping, "run_notes": notes}
 
 
@@ -213,9 +252,9 @@ def _grounding_blob(agg: dict) -> str:
 
 
 def _trusted_blob(agg: dict) -> str:
-    """Summary aur outlook reason sirf High/Medium facts ke numbers use kar sakte hain."""
+    """Summary aur outlook reason sirf High/Medium facts, signals aur outlook rule ke numbers use kar sakte hain."""
     good = [f["display"] for f in agg["facts"] if f["confidence"] != "Low"]
-    return "\n".join(good + [signals_text(agg), titles_text(agg)])
+    return "\n".join(good + [signals_text(agg), titles_text(agg), agg["outlook"]["rule"]])
 
 
 def _facts_prompt(agg: dict) -> str:
@@ -223,9 +262,12 @@ def _facts_prompt(agg: dict) -> str:
 
 
 def _brief_prompt(req: ParsedRequest, agg: dict) -> str:
+    o = agg["outlook"]
     return (
         f"Request: {req.model_dump_json(exclude_none=True)}\n\n"
         f"FACTS (key [confidence, postings behind it]: statement):\n{_facts_prompt(agg)}\n\n"
+        f"HIRING OUTLOOK (label already decided by a fixed rule; do not change it):\n"
+        f"Label: {o['label']}\nRule and inputs: {o['rule']}\n\n"
         f"OUTLOOK SIGNALS (demand side only):\n{signals_text(agg)}\n\n"
         f"COMMON TITLES:\n{titles_text(agg)}"
     )
@@ -248,14 +290,13 @@ def _fallback_summary(req: ParsedRequest, agg: dict) -> str:
     return f"For {req.role}{where}: " + ". ".join(parts) + "."
 
 
-def _fallback_draft(req: ParsedRequest, agg: dict, reason: str) -> BriefDraft:
+def _fallback_draft(req: ParsedRequest, agg: dict) -> BriefDraft:
     titles = [t["title"] for t in agg["demand"]["top_titles"]]
     return BriefDraft(
         summary=_fallback_summary(req, agg),
         insights=[InsightText(fact_key=f["key"], finding=f["display"]) for f in agg["facts"]],
         job_title=titles[0] if titles else req.role,
-        outlook="Competitive",
-        outlook_reason=f"Neutral default label, not evidence-based: {reason}.",
+        outlook_reason=agg["outlook"]["rule"],
     )
 
 
@@ -264,6 +305,7 @@ def write_brief(state: AgentState) -> dict:
     agg = state["aggregates"]
     req: ParsedRequest = state["parsed_request"]
     n_rel = agg["demand"]["n_relevant"]
+    outlook = agg["outlook"]
     blob, trusted = _grounding_blob(agg), _trusted_blob(agg)
     facts_by_key = {f["key"]: f for f in agg["facts"]}
     notes: list[str] = []
@@ -279,7 +321,7 @@ def write_brief(state: AgentState) -> dict:
         except RuntimeError:
             notes.append("Brief writer model unavailable; the computed statements are used directly")
     if draft is None:
-        draft = _fallback_draft(req, agg, "no relevant postings were found" if not n_rel else "the writer model was unavailable")
+        draft = _fallback_draft(req, agg)
 
     # insights: facts hi source of truth; LLM sirf wording deta hai
     drafted: dict[str, str] = {}
@@ -310,9 +352,9 @@ def write_brief(state: AgentState) -> dict:
     reason = draft.outlook_reason
     bad = ungrounded_numbers(reason, trusted)
     if bad:
-        notes.append(f"Number check: outlook reason used figures outside the High/Medium facts {bad}; replaced")
-        reason = "Judged from the demand-side signals only."
-    notes.append("Hiring outlook is a demand-side proxy: the data has no candidate-supply information, so treat it as indicative")
+        notes.append(f"Number check: outlook reason used figures outside the computed facts {bad}; replaced with the rule")
+        reason = outlook["rule"]
+    notes.append("Hiring outlook is a rule-based demand-side proxy: the data has no candidate-supply information, so treat it as indicative")
 
     titles = [t["title"] for t in agg["demand"]["top_titles"]]
     allowed = {_norm(t): t for t in titles}
@@ -343,7 +385,7 @@ def write_brief(state: AgentState) -> dict:
             skills_n=skills_fact["n"] if skills_fact else 0,
         ),
         hiring_outlook=HiringOutlook(
-            label=draft.outlook, reason=reason,
+            label=outlook["label"], reason=reason,
             confidence=confidence_for(n_rel, s, cap=s.confidence.outlook_cap),
         ),
         run_notes=RunNotes(

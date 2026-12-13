@@ -72,7 +72,7 @@ def build_skill_map(
     threshold: int,
     drops: Iterable[str] = (),
 ) -> dict[str, str]:
-    """LLM ke groups (display name + aliases) + drops + rapidfuzz.
+    """Groups (display name + aliases) + drops + rapidfuzz.
     Har raw skill sirf ek group me jaa sakti hai. Dropped skill ka value "" hota hai (analysis se bahar)."""
     mapping = {raw: raw for raw in counts}
     assigned: set[str] = set()
@@ -198,6 +198,30 @@ def seniority_stats(rel: list[Posting], extractions: list[PostingExtraction]) ->
     return {"n": len(ex), "distribution": dict(dist.most_common()), "ids": list(ex)}
 
 
+# ---------- hiring outlook (rule-based; demand-side proxy) ----------
+def outlook_decision(agg: dict[str, Any], cfg: Settings) -> dict[str, str]:
+    """Label Python se: same data -> hamesha same label. Reason LLM likhta hai, par label nahi badal sakta."""
+    d, o = agg["demand"], cfg.outlook
+    n, e = d["n_relevant"], d["n_employers"]
+    if n == 0:
+        return {
+            "label": "Competitive",
+            "rule": "No relevant postings were found, so there is no demand signal; Competitive is a neutral default label.",
+        }
+    rule = (
+        f"{n} relevant postings from {e} employers. Rule: at least {o.hard_min_postings} postings = Hard to fill; "
+        f"at most {o.favourable_max_postings} postings from fewer than {o.competitive_min_employers} employers = Favourable; "
+        f"anything else = Competitive"
+    )
+    if n >= o.hard_min_postings:
+        label = "Hard to fill"
+    elif n <= o.favourable_max_postings and e < o.competitive_min_employers:
+        label = "Favourable"
+    else:
+        label = "Competitive"
+    return {"label": label, "rule": rule}
+
+
 # ---------- facts (har insight ka traceable base) ----------
 def build_facts(agg: dict[str, Any], cfg: Settings) -> list[dict[str, Any]]:
     """Invariant: har fact me n == len(evidence_ids). must_include = wo naam jo insight text me rehne chahiye."""
@@ -271,6 +295,7 @@ def build_aggregates(
         "seniority": seniority_stats(rel, extractions),
     }
     agg["facts"] = build_facts(agg, cfg)
+    agg["outlook"] = outlook_decision(agg, cfg)
     return agg
 
 

@@ -13,7 +13,7 @@ APPLY_SYSTEM = """Update the parsed hiring request using the user's answers.
 Keep everything already established. If an answer is vague or non-committal, choose the most reasonable interpretation and record it in assumptions as a short sentence."""
 
 PLAN_SYSTEM = """Draft a job-search plan for the Adzuna jobs API (keyword search over real postings).
-title_variants: at most {max_variants} job titles that real employers use for the SAME role family as requested. Put the requested title first. Plain titles only: no seniority words (junior, senior, intern) unless the request itself has them, no domain suffixes, no punctuation or hyphens, and no adjacent roles that are different jobs.
+title_variants: at most {max_variants} job title(s). The first is the requested title, normalised to the plain title employers use. Add another only if it is a true synonym employers use interchangeably for the same job, never an adjacent or different role. No seniority words (junior, senior, intern) unless the request itself has them, no domain suffixes, no punctuation or hyphens.
 where: the most specific location string the API understands (city or state), or null to search the whole country.
 country: lowercase ISO alpha-2 from: {supported}.
 rationale: one sentence."""
@@ -42,20 +42,17 @@ skills: the specific skills the text explicitly names: tools, software, technolo
 seniority: one of entry, mid, senior, lead, unspecified, judged from the title and text.
 Snippets may be truncated; that is fine. Return exactly one item per posting."""
 
-NORMALIZE_SYSTEM = """You clean up and merge skill names for a labour-market analysis of the role: {role}.
-You get skill strings with posting counts. Return `groups`, one group per distinct real skill:
-- canonical = the proper display form, with correct casing and acronyms (for example "SQL", "Power BI", "PostgreSQL").
-- members = EVERY listed string that is the same skill, a spelling variant or an alias of it, including the string itself.
-Every listed string must appear in exactly one group, or in `drop`.
-Merge only true aliases. Do NOT merge related but distinct skills (for example "java" and "javascript", "sql" and "mysql", "excel" and "power bi").
-drop = ONLY strings that are the role name itself or a direct synonym of it (for the role "data analyst": "data analyst", "data analytics"), or a generic soft skill (communication, teamwork, leadership). Keep every concrete tool, technology, method or domain competency, even a broad one (for example "data visualization", "statistics")."""
+NORMALIZE_SYSTEM = """You standardise skill names for a labour-market analysis of the role: {role}.
+You get skill strings with posting counts. Return `items`: exactly ONE item for EVERY listed string, in the same order:
+- raw = the listed string, copied exactly.
+- name = the proper display form with correct casing and acronyms (for example "SQL", "Power BI", "PostgreSQL"). Spelling variants and aliases of the same skill MUST get the identical name (for example "postgres" and "postgresql" both become "PostgreSQL"). Do NOT merge related but distinct skills (for example "java" and "javascript", "sql" and "mysql", "excel" and "power bi").
+- drop = true ONLY for: the role name itself or a direct synonym of it; generic soft skills (communication, teamwork, leadership); and buzzwords that name a broad field or activity instead of a concrete tool, language, method, framework or certification (for example "automation", "AI", "analytics", "digital transformation"), unless that term is itself a core competency of the role {role}. Concrete tools, languages, methods and domain competencies are never dropped. When dropping, repeat the raw string as the name."""
 
 BRIEF_SYSTEM = """You write a talent-market brief that a customer success manager can hand to a client.
-You receive computed facts, each tagged with its key, its confidence and the number of postings behind it, plus hiring-outlook signals and the most common job titles. All numbers were computed by Python and are final.
+You receive computed facts, each tagged with its key, its confidence and the number of postings behind it, plus a hiring-outlook label that was already decided by a fixed rule, outlook signals and the most common job titles. All numbers were computed by Python and are final.
 Rules:
-- Use ONLY numbers that appear in the facts or signals, copied exactly as written. Never round, convert, recompute or invent figures.
+- Use ONLY numbers that appear in the facts, signals or rule, copied exactly as written. Never round, convert, recompute or invent figures.
 - summary: 2-3 sentences on the market for this role and location. Use only facts tagged High or Medium. Never cite figures from Low facts in the summary.
 - insights: one entry per fact, using its exact fact_key. finding = one clear sentence in plain language that keeps the fact's figures and EVERY employer or skill name listed in it. If the fact is tagged Low, say that the evidence is thin or directional (mention the small number of postings behind it).
 - job_title: choose the best title to advertise from the common titles listed.
-- outlook: exactly one of Favourable, Competitive, Hard to fill, judged ONLY from the demand-side signals. Favourable = plenty of talent relative to demand and standard pay is competitive; Competitive = many employers chasing the same profile; Hard to fill = scarce talent or high demand. You only see demand, so be conservative.
-- outlook_reason: one sentence."""
+- outlook_reason: one sentence explaining the given outlook label from the demand signals and the rule. Never change or contradict the label. Say nothing about candidate supply or scarcity of talent, because the data has no supply information."""

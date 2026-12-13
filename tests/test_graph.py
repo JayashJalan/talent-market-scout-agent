@@ -8,7 +8,7 @@ from src.agent import analysis_nodes, nodes
 from src.agent.graph import build_graph, route_after_relevance
 from src.agent.models import (
     AnswerMerge, BatchExtraction, BriefDraft, BroadenDecision, ClarityResult, InsightText,
-    ParsedRequest, PlanDraft, Posting, PostingSkills, RelevanceVerdict, SearchPlan, SkillGroup, SkillGroups,
+    ParsedRequest, PlanDraft, Posting, PostingSkills, RelevanceVerdict, SearchPlan, SkillDecision, SkillDecisions,
 )
 
 
@@ -34,7 +34,11 @@ def _install(monkeypatch, clarity=None, broaden=None, per_title=35):
         if schema is AnswerMerge:
             return AnswerMerge(parsed=ParsedRequest(role="Software Engineer", location="Texas", country="us"))
         if schema is PlanDraft:
-            return PlanDraft(title_variants=["Software Engineer"], where="Texas", country="us", rationale="r")
+            # planner 3 titles deta hai; pehle pass me sirf pehla rakha jaana chahiye
+            return PlanDraft(
+                title_variants=["Software Engineer", "Software Developer", "Backend Engineer"],
+                where="Texas", country="us", rationale="r",
+            )
         if schema is RelevanceVerdict:
             return RelevanceVerdict(relevant=[int(i) for i in _ids(messages)])
         if schema is BroadenDecision:
@@ -42,14 +46,17 @@ def _install(monkeypatch, clarity=None, broaden=None, per_title=35):
         if schema is BatchExtraction:
             nos = [int(n) for n in re.findall(r"^\[(\d+)\]", messages[-1].content, re.M)]
             return BatchExtraction(items=[PostingSkills(no=n, skills=["python", "SQL"], seniority="mid") for n in nos])
-        if schema is SkillGroups:
-            return SkillGroups(groups=[SkillGroup(canonical="SQL", members=["sql"])])
+        if schema is SkillDecisions:
+            raws = [ln.split(" | ")[0] for ln in messages[-1].content.splitlines()[1:]]
+            return SkillDecisions(items=[
+                SkillDecision(raw=r, name="SQL" if r == "sql" else r) for r in raws
+            ])
         if schema is BriefDraft:
             facts = re.findall(r"^- (\w+) \[[^\]]*\]: (.*)$", messages[-1].content, re.M)
             return BriefDraft(
                 summary="A short summary.",
                 insights=[InsightText(fact_key=k, finding=d) for k, d in facts],
-                job_title="Software Engineer", outlook="Competitive", outlook_reason="Many employers compete.",
+                job_title="Software Engineer", outlook_reason="Many employers compete for the same profile.",
             )
         raise AssertionError(schema)
 
@@ -85,12 +92,13 @@ def test_clear_request_runs_end_to_end_with_grounded_brief(monkeypatch):
     snap = g.get_state(cfg)
     v = snap.values
     assert not snap.next
+    assert v["search_plan"].title_variants == ["Software Engineer"]      # pehle pass me sirf requested title
     assert v["retry_count"] == 0 and len(v["postings"]) == 35
     assert any("Enforced" in n for n in v["run_notes"])  # model ke args plan se override hue
 
     b = v["brief"]
-    assert b["hiring_outlook"]["label"] == "Competitive"
-    assert {"SQL", "python"} <= set(b["recommendations"]["top_skills"])   # alias merge + once-per-posting
+    assert b["hiring_outlook"]["label"] == "Competitive"                 # rule: 35 postings, 35 employers
+    assert {"SQL", "python"} <= set(b["recommendations"]["top_skills"])   # display names + once-per-posting
     assert b["recommendations"]["skills_confidence"] == "Medium"          # skills cap
     assert b["run_notes"]["postings_relevant"] == 35 and b["run_notes"]["postings_analysed"] == 35
     # har insight ka n_postings uske evidence ids ke count se match kare
@@ -146,6 +154,7 @@ def test_broaden_loop_is_bounded_and_fallback_covers_titles(monkeypatch):
     v = g.get_state(cfg).values
     assert v["retry_count"] == 2                       # max_broaden_retries pe ruka
     assert v["search_plan"].max_days_old == 60
+    assert v["search_plan"].title_variants == ["Software Engineer", "Software Developer"]   # broaden ne adjacent title joda
     assert len(v["postings"]) == 10                    # 2 titles x 5, dedupe ke baad
     assert any("fetched them directly" in n for n in v["run_notes"])   # model ne title skip kiya
     assert any("Below target" in n for n in v["run_notes"])

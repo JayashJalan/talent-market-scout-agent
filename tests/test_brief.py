@@ -28,8 +28,7 @@ def _state(n, paid=0):
 def _writer(summary="ok.", insights=None, reason="ok"):
     def fake(schema, messages, role="planner", **kw):
         return BriefDraft(
-            summary=summary, insights=insights or [], job_title="Data Analyst",
-            outlook="Competitive", outlook_reason=reason,
+            summary=summary, insights=insights or [], job_title="Data Analyst", outlook_reason=reason,
         )
     return fake
 
@@ -42,7 +41,7 @@ def test_zero_relevant_skips_llm_and_still_returns_a_brief(monkeypatch):
     b = analysis_nodes.write_brief(_state(0))["brief"]
     assert b["run_notes"]["postings_relevant"] == 0
     assert "No relevant postings" in b["summary"]
-    assert b["hiring_outlook"]["label"] in {"Favourable", "Competitive", "Hard to fill"}
+    assert b["hiring_outlook"]["label"] == "Competitive"
     assert b["hiring_outlook"]["confidence"] == "Low"
 
 
@@ -63,6 +62,7 @@ def test_writer_failure_falls_back_to_computed_statements(monkeypatch):
     monkeypatch.setattr(analysis_nodes, "structured_call", boom)
     b = analysis_nodes.write_brief(_state(5))["brief"]
     assert b["insights"] and b["recommendations"]["job_title"] == "Data Analyst"
+    assert b["hiring_outlook"]["reason"] == b["stats"]["outlook"]["rule"]      # grounded reason
     assert any("unavailable" in n for n in b["run_notes"]["notes"])
 
 
@@ -86,7 +86,15 @@ def test_low_confidence_figures_stay_out_of_the_summary(monkeypatch):
     assert any("Number check" in n and "summary" in n for n in b["run_notes"]["notes"])
 
 
-def test_outlook_confidence_is_capped_as_a_demand_side_proxy(monkeypatch):
+def test_outlook_label_comes_from_the_rule_and_confidence_is_capped(monkeypatch):
     monkeypatch.setattr(analysis_nodes, "structured_call", _writer(reason="Many employers compete."))
     b = analysis_nodes.write_brief(_state(45))["brief"]
+    assert b["hiring_outlook"]["label"] == b["stats"]["outlook"]["label"] == "Competitive"
     assert b["hiring_outlook"]["confidence"] == "Medium"      # 45 postings High hota, par cap Medium
+
+
+def test_outlook_reason_with_invented_figures_is_replaced_by_the_rule(monkeypatch):
+    monkeypatch.setattr(analysis_nodes, "structured_call", _writer(reason="There are 999 openings."))
+    b = analysis_nodes.write_brief(_state(5))["brief"]
+    assert b["hiring_outlook"]["reason"] == b["stats"]["outlook"]["rule"]
+    assert any("Number check" in n and "outlook" in n for n in b["run_notes"]["notes"])

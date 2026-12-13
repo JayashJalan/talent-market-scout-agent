@@ -13,6 +13,11 @@ class FakeClock:
         self.t += seconds
 
 
+def _pacer():
+    clock = FakeClock()
+    return TokenPacer(clock=clock.now, sleep=clock.sleep)
+
+
 def test_parse_rate_limit_message():
     msg = (
         "Rate limit reached for model on tokens per minute (TPM): Limit 8000, Used 3640, "
@@ -26,8 +31,7 @@ def test_parse_rate_limit_message():
 
 
 def test_pacer_waits_until_the_window_frees_up():
-    clock = FakeClock()
-    pacer = TokenPacer(clock=clock.now, sleep=clock.sleep)
+    pacer = _pacer()
     pacer.learn("m", 1000)
     budget = int(1000 * get_settings().llm.tpm_safety)
     assert pacer.acquire("m", budget - 10) == 0.0
@@ -35,10 +39,25 @@ def test_pacer_waits_until_the_window_frees_up():
 
 
 def test_pacer_lets_small_requests_through_and_never_blocks_unknown_models():
-    clock = FakeClock()
-    pacer = TokenPacer(clock=clock.now, sleep=clock.sleep)
+    pacer = _pacer()
     pacer.learn("m", 1000)
     assert pacer.acquire("m", 100) == 0.0 and pacer.acquire("m", 100) == 0.0
     assert pacer.acquire("no-limit-model", 10**6) == 0.0   # config me limit nahi
     pacer.learn("big", 1000)
     assert pacer.acquire("big", 10**6) == 0.0              # oversized request khali window me jaa sakta hai
+
+
+def test_pacer_settle_replaces_the_estimate_with_actual_usage():
+    pacer = _pacer()
+    pacer.learn("m", 1000)
+    pacer.acquire("m", 700)                      # estimate
+    pacer.settle("m", 700, 100)                  # asli usage kam nikla
+    assert pacer.acquire("m", 600) == 0.0        # ab jagah hai: 100 + 600 <= budget(800)
+
+
+def test_pacer_records_usage_even_before_the_limit_is_known():
+    pacer = _pacer()
+    assert pacer.acquire("new-model", 5000) == 0.0      # limit abhi pata nahi, par usage record hui
+    pacer.learn("new-model", 8000)                      # 429 se seekhi
+    budget = int(8000 * get_settings().llm.tpm_safety)
+    assert pacer.acquire("new-model", budget) > 0       # pehle ki usage window me thi, isliye wait

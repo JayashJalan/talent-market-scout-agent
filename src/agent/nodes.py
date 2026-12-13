@@ -132,7 +132,7 @@ def plan_search(state: AgentState) -> dict:
     draft = structured_call(
         PlanDraft,
         [
-            ("system", PLAN_SYSTEM.format(supported=_supported(), max_variants=s.search.max_title_variants)),
+            ("system", PLAN_SYSTEM.format(supported=_supported(), max_variants=s.search.initial_title_variants)),
             ("human", state["parsed_request"].model_dump_json(exclude_none=True)),
         ],
     )
@@ -143,9 +143,9 @@ def plan_search(state: AgentState) -> dict:
             "run_notes": [f"Country '{country}' is not a supported market ({_supported()}); cannot search."],
         }
 
-    # dedupe (order preserve), blanks hatao, config ke cap tak trim; khali bache toh requested role pe fallback
+    # dedupe (order preserve), blanks hatao; pehle pass me sirf initial_title_variants (adjacent titles broaden jodta hai)
     variants = list(dict.fromkeys(v.strip() for v in draft.title_variants if v.strip()))
-    variants = variants[: s.search.max_title_variants] or [state["parsed_request"].role]
+    variants = variants[: s.search.initial_title_variants] or [state["parsed_request"].role]
 
     plan = SearchPlan(
         title_variants=variants,

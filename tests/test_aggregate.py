@@ -109,3 +109,21 @@ def test_facts_list_names_the_writer_must_keep():
     must = {f["key"]: f["must_include"] for f in agg["facts"]}
     assert len(must["top_employers"]) == 3 and set(must["top_employers"]) <= {"C0", "C1", "C2"}
     assert set(must["top_skills"]) == {"python", "sql"}
+
+
+def test_outlook_label_follows_the_configured_rule():
+    o = CFG.outlook
+
+    def label(n, distinct_employers):
+        rel = [_p(i, company=f"C{i % distinct_employers}") for i in range(n)]
+        return build_aggregates(rel, [], {}, "INR", 30, CFG, NOW)["outlook"]["label"]
+
+    assert label(o.favourable_max_postings, 1) == "Favourable"                           # kam postings, ek hi employer
+    assert label(o.favourable_max_postings, o.competitive_min_employers) == "Competitive"  # kam postings par bahut employers
+    assert label(o.favourable_max_postings + 1, 1) == "Competitive"
+    assert label(o.hard_min_postings, 5) == "Hard to fill"
+
+
+def test_outlook_with_no_postings_is_a_neutral_default():
+    out = build_aggregates([], [], {}, "INR", 30, CFG, NOW)["outlook"]
+    assert out["label"] == "Competitive" and "neutral default" in out["rule"]

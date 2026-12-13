@@ -11,7 +11,8 @@ search:
   max_broaden_retries: 2
   default_max_days_old: 30
   max_days_old_cap: 90
-  max_title_variants: 3
+  initial_title_variants: 1   # pehle pass me sirf requested title; adjacent titles broaden loop jodta hai
+  max_title_variants: 3       # broaden ek baar me itne naye titles tak jod sakta hai
   max_fetch_rounds: 3
 relevance:
   batch_size: 20
@@ -31,6 +32,8 @@ analysis:
   llm_retries: 2
   max_extract_rounds: 3
   snippet_chars: 500          # Adzuna ka poora snippet
+  normalize_chunk: 50         # skill cleanup ek call me itni skills
+  max_normalize_rounds: 3     # model ne jo skills skip ki, unhe itni baar dobara poochte hain
   skill_fuzzy_threshold: 92
   max_skills_per_posting: 12
   max_skills_to_normalize: 120
@@ -40,8 +43,12 @@ analysis:
   top_n_titles: 5
   must_mention_employers: 3
   must_mention_skills: 5
-  max_listed_drops: 15        # run notes me kitne dropped terms dikhane hain
+  max_listed_drops: 15
   fresh_days: 7
+outlook:                      # heuristic thresholds (demand-side proxy); live runs se tune karenge
+  hard_min_postings: 150      # itne ya zyada relevant postings = Hard to fill
+  favourable_max_postings: 15 # itne ya kam postings AUR kam employers = Favourable
+  competitive_min_employers: 10
 salary:
   outlier_mad_threshold: 3.5
   min_n_for_outliers: 8
@@ -57,10 +64,11 @@ llm:
   temperature: 0
   structured_method: json_schema
   timeout_s: 45
-  tpm_limits:
+  tpm_limits:                 # observed provider limits (429 messages se); naye models par pacer khud seekhta hai
     "openai/gpt-oss-20b": 8000
+    "openai/gpt-oss-120b": 8000
   default_tpm: 0
-  tpm_safety: 0.85
+  tpm_safety: 0.8
   chars_per_token: 4.0
-  completion_reserve_tokens: 250
+  completion_reserve_tokens: 600   # call se pehle ka estimate; call ke baad asli usage se badal jaata hai
   max_rate_limit_wait_s: 30
