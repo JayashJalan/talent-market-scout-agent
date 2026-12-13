@@ -127,3 +127,7 @@ def test_outlook_label_follows_the_configured_rule():
 def test_outlook_with_no_postings_is_a_neutral_default():
     out = build_aggregates([], [], {}, "INR", 30, CFG, NOW)["outlook"]
     assert out["label"] == "Competitive" and "neutral default" in out["rule"]
+
+def test_number_guard_treats_25_and_25_point_0_as_equal():
+    assert ungrounded_numbers("25% of postings", "25.0% of postings") == []
+    assert ungrounded_numbers("9 days", "9.0 days") == []

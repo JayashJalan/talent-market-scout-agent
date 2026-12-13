@@ -316,7 +316,7 @@ def titles_text(agg: dict[str, Any]) -> str:
 
 
 def _nums(text: str) -> set[str]:
-    return {m.group().replace(",", "").rstrip(".") for m in _NUM.finditer(text)}
+    return {_canon(m.group()) for m in _NUM.finditer(text)}
 
 
 def ungrounded_numbers(text: str, blob: str) -> list[str]:
