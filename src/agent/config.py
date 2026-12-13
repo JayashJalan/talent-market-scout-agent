@@ -36,8 +36,10 @@ class SearchCfg(BaseModel):
 
 
 class RelevanceCfg(BaseModel):
-    batch_size: int = 25
-    snippet_chars: int = 60
+    batch_size: int = 20
+    snippet_chars: int = 80
+    model_role: str = "planner"
+    title_match_min_words: int = 2
     max_concurrency: int = 1
     max_rounds: int = 3
     cooldown_s: int = 20
@@ -54,7 +56,7 @@ class AnalysisCfg(BaseModel):
     max_concurrency: int = 2
     llm_retries: int = 2
     max_extract_rounds: int = 3
-    snippet_chars: int = 400
+    snippet_chars: int = 500
     skill_fuzzy_threshold: int = 92
     max_skills_per_posting: int = 12
     max_skills_to_normalize: int = 120
@@ -64,6 +66,7 @@ class AnalysisCfg(BaseModel):
     top_n_titles: int = 5
     must_mention_employers: int = 3
     must_mention_skills: int = 5
+    max_listed_drops: int = 15
     fresh_days: int = 7
 
 

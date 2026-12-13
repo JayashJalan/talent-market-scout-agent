@@ -35,8 +35,19 @@ def _norm(text: str | None) -> str:
     return re.sub(r"\W+", " ", (text or "").lower()).strip()
 
 
+def title_matches(title: str, variants: list[str], min_words: int = 2) -> bool:
+    """Title me planned variant poore words me, ek ke baad ek aaye toh match (substring nahi).
+    Chhote (generic) variants isme nahi aate; unka faisla model karta hai."""
+    words = f" {_norm(title)} "
+    for v in variants:
+        nv = _norm(v)
+        if len(nv.split()) >= min_words and f" {nv} " in words:
+            return True
+    return False
+
+
 def relevant_postings(state: AgentState) -> list[Posting]:
-    """Sirf wo postings jinhe LLM ne explicitly relevant maana."""
+    """Sirf wo postings jinhe explicitly relevant maana gaya."""
     verdicts = state.get("relevance", {})
     return [p for p in state.get("postings", []) if verdicts.get(p.id) is True]
 
@@ -259,7 +270,7 @@ def _judge_batch(batch: list[Posting], ctx: str) -> tuple[dict[str, bool], list[
                 SystemMessage(RELEVANCE_SYSTEM),
                 HumanMessage(f"{ctx}\n\nPostings (no | title | company | category | snippet):\n{listing}"),
             ],
-            role="extractor",
+            role=s.relevance.model_role,
             retries=s.relevance.llm_retries,
         )
     except RuntimeError as e:
@@ -270,16 +281,30 @@ def _judge_batch(batch: list[Posting], ctx: str) -> tuple[dict[str, bool], list[
         return {}, ["BadIds"]  # model ne out-of-range numbers diye; verdict par bharosa nahi
     return {p.id: (i in keep) for i, p in enumerate(batch, 1)}, []
 
+
 def relevance_filter(state: AgentState) -> dict:
     s = get_settings()
     rc = s.relevance
-    verdicts = dict(state.get("relevance", {}))
-    todo = [p for p in state.get("postings", []) if p.id not in verdicts]  # har posting ek hi baar judge
-    if not todo:
-        return {}
-
-    req: ParsedRequest = state["parsed_request"]
     plan: SearchPlan = state["search_plan"]
+    req: ParsedRequest = state["parsed_request"]
+    postings = state.get("postings", [])
+    verdicts = dict(state.get("relevance", {}))
+    notes: list[str] = []
+
+    # exact title match: model ki zaroorat nahi. Pehle ke "irrelevant" verdict bhi (naye variants ke saath) badal jaate hain
+    direct = [
+        p for p in postings
+        if verdicts.get(p.id) is not True and title_matches(p.title, plan.title_variants, rc.title_match_min_words)
+    ]
+    for p in direct:
+        verdicts[p.id] = True
+    if direct:
+        notes.append(f"Relevance: {len(direct)} postings accepted directly by exact title match with the search plan")
+
+    todo = [p for p in postings if p.id not in verdicts]  # har posting ek hi baar judge
+    if not todo:
+        return {"relevance": verdicts, "run_notes": notes} if direct else {}
+
     ctx = (
         f"Requested role: {req.role}\n"
         f"Seniority: {req.seniority or 'any'}\n"
@@ -309,7 +334,7 @@ def relevance_filter(state: AgentState) -> dict:
     unjudged = [p for b in pending for p in b]
     judged = [p for p in todo if p.id in verdicts]
     kept = sum(verdicts[p.id] for p in judged)
-    notes = [f"Relevance: {kept}/{len(judged)} judged postings are relevant"]
+    notes.append(f"Relevance: {kept}/{len(judged)} postings judged by the model are relevant")
     if reasons and not unjudged:
         notes.append(f"Relevance: transient LLM errors recovered by retry ({dict(reasons)})")
     if unjudged:
@@ -368,7 +393,7 @@ def broaden_search(state: AgentState) -> dict:
     return {"search_plan": new_plan, "retry_count": attempt, "run_notes": [note]}
 
 
-# ---------- summary (abhi placeholder; agle step me analysis yahan se shuru hoga) ----------
+# ---------- summary (analysis yahin se shuru hoti hai) ----------
 def search_summary(state: AgentState) -> dict:
     s = get_settings()
     n = len(relevant_postings(state))

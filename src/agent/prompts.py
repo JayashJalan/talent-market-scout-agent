@@ -38,9 +38,7 @@ rationale: one sentence."""
 
 EXTRACT_SYSTEM = """You extract structured facts from job posting snippets for labour-market analysis.
 Postings are numbered like [1], [2]. For EVERY posting return its number (no) and:
-skills: specific, checkable skills that the text explicitly names: tools, software, technologies, methods, certifications, licences or domain-specific competencies. Use short standard names (for example "sql", "power bi").
-Do NOT list: the job title or the role itself, generic synonyms of the role (for the role "data analyst" do not list "data analytics" or "data analysis"), generic soft skills (communication, teamwork, problem solving), or vague activity words (reporting, dashboards, automation) unless a specific tool is named.
-Never infer; only what the text states. At most {max_skills}. Empty list if none are stated.
+skills: the specific skills the text explicitly names: tools, software, technologies, programming languages, methods, certifications, licences or domain competencies. Use short standard names (for example "sql", "power bi", "financial modelling"). Do not list the job title itself. Never infer; only what the text states. At most {max_skills}. Empty list if none are stated.
 seniority: one of entry, mid, senior, lead, unspecified, judged from the title and text.
 Snippets may be truncated; that is fine. Return exactly one item per posting."""
 
@@ -50,7 +48,7 @@ You get skill strings with posting counts. Return `groups`, one group per distin
 - members = EVERY listed string that is the same skill, a spelling variant or an alias of it, including the string itself.
 Every listed string must appear in exactly one group, or in `drop`.
 Merge only true aliases. Do NOT merge related but distinct skills (for example "java" and "javascript", "sql" and "mysql", "excel" and "power bi").
-drop = listed strings that are not a concrete skill for this role: the role name itself or its generic synonyms, generic soft skills, or vague words."""
+drop = ONLY strings that are the role name itself or a direct synonym of it (for the role "data analyst": "data analyst", "data analytics"), or a generic soft skill (communication, teamwork, leadership). Keep every concrete tool, technology, method or domain competency, even a broad one (for example "data visualization", "statistics")."""
 
 BRIEF_SYSTEM = """You write a talent-market brief that a customer success manager can hand to a client.
 You receive computed facts, each tagged with its key, its confidence and the number of postings behind it, plus hiring-outlook signals and the most common job titles. All numbers were computed by Python and are final.

@@ -147,7 +147,7 @@ def normalize_skills(state: AgentState) -> dict:
     ex = by_id(state.get("extractions", []))
     counts = Counter(sk for e in ex.values() for sk in set(e.skills))
     if not counts:
-        return {"skill_map": {}}
+        return {"skill_map": {}, "run_notes": [f"Skills: no postings had extractable skills (0 of {len(ex)})"]}
     role = state["parsed_request"].role
     top = [k for k, _ in counts.most_common(s.analysis.max_skills_to_normalize)]
     groups: list[tuple[str, list[str]]] = []
@@ -168,8 +168,18 @@ def normalize_skills(state: AgentState) -> dict:
         notes.append("Skill cleanup by the LLM failed; only fuzzy matching was applied and skill names keep their raw form")
     mapping = build_skill_map(dict(counts), groups, s.analysis.skill_fuzzy_threshold, drops=drops)
     kept = {v for v in mapping.values() if v}
-    dropped = sum(1 for v in mapping.values() if not v)
-    notes.append(f"Skills: {len(counts)} distinct raw skills became {len(kept)} canonical skills ({dropped} generic terms dropped)")
+    dropped = sorted((r for r, v in mapping.items() if not v), key=lambda r: -counts[r])
+    with_raw = sum(1 for e in ex.values() if e.skills)
+
+    notes.append(
+        f"Skills: {with_raw} of {len(ex)} postings had extractable skills before cleanup; "
+        f"{len(counts)} distinct raw skills became {len(kept)} canonical skills ({len(dropped)} dropped)"
+    )
+    if dropped:
+        cap = s.analysis.max_listed_drops
+        listed = ", ".join(f"{r} ({counts[r]})" for r in dropped[:cap])
+        more = f" and {len(dropped) - cap} more" if len(dropped) > cap else ""
+        notes.append(f"Skills dropped as not concrete for this role: {listed}{more}")
     return {"skill_map": mapping, "run_notes": notes}
 
 
