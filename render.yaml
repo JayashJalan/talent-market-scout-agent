@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: talent-market-scout
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false
+      - key: ADZUNA_APP_ID
+        sync: false
+      - key: ADZUNA_APP_KEY
+        sync: false
+      - key: APP_ACCESS_CODE
+        sync: false
+      - key: MODEL_PLANNER
+        value: openai/gpt-oss-120b
+      - key: MODEL_EXTRACTOR
+        value: openai/gpt-oss-20b
+      - key: MODEL_FALLBACK
+        value: qwen/qwen3.8-27b

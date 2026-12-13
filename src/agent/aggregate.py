@@ -183,7 +183,8 @@ def skill_stats(rel: list[Posting], extractions: list[PostingExtraction], skill_
     with_skills = {pid: ks for pid, ks in per_posting.items() if ks}
     cnt = Counter(k for ks in with_skills.values() for k in ks)  # per posting ek hi baar
     floor = cfg.analysis.min_skill_postings
-    top = [(k, c) for k, c in cnt.most_common() if c >= floor][: cfg.analysis.top_n_skills]
+    ranked = sorted(cnt.items(), key=lambda kv: (-kv[1], kv[0]))   # ties naam se: har run me same order
+    top = [(k, c) for k, c in ranked if c >= floor][: cfg.analysis.top_n_skills]
     return {
         "n_extracted": len(per_posting),
         "n_with_skills": len(with_skills),
@@ -313,6 +314,14 @@ def signals_text(agg: dict[str, Any]) -> str:
 
 def titles_text(agg: dict[str, Any]) -> str:
     return "\n".join(f"- {t['title']} ({t['count']} postings)" for t in agg["demand"]["top_titles"])
+
+
+def _canon(num: str) -> str:
+    """'25.0' aur '25' ko same number maanta hai; '1,100,000' ko '1100000'."""
+    n = num.replace(",", "").rstrip(".")
+    if "." in n:
+        n = n.rstrip("0").rstrip(".")
+    return n
 
 
 def _nums(text: str) -> set[str]:
