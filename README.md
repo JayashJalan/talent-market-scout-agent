@@ -34,7 +34,7 @@ git clone https://github.com/JayashJalan/talent-market-scout-agent.git
 cd talent-market-scout-agent
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 cp .env.example .env
 ```
 
@@ -85,3 +85,12 @@ tests/               unit and graph tests
 ## Known limitations
 
 See `WRITEUP.md`. In short: Adzuna snippets are truncated (skills coverage is partial), few postings disclose pay (salary bands are often Low confidence), the hiring outlook is a demand-side proxy with heuristic thresholds, and currency conversion is not implemented.
+## Web app
+
+```bash
+python -m uvicorn server.main:app --port 8000
+```
+
+Open http://localhost:8000. FastAPI serves both the JSON API (`/api/*`, docs at `/docs`) and the static UI (`web/`).
+
+**Deploy (Render, free):** New → Blueprint → select this repo (`render.yaml`) → set `GROQ_API_KEY`, `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` and `APP_ACCESS_CODE`. One worker (the checkpointer is in-memory) and one active run at a time (shared LLM quota). A free instance sleeps after idle and takes about a minute to wake.
