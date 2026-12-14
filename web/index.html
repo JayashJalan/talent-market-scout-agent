@@ -3,51 +3,137 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Talent Market Scout</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E📊%3C/text%3E%3C/svg%3E">
 <style>
-:root{--bg:#f7f7f8;--card:#fff;--fg:#1a1a1a;--muted:#667085;--line:#e4e7ec;--accent:#4f46e5;--high:#067647;--high-bg:#ecfdf3;--medium:#b54708;--medium-bg:#fffaeb;--low:#b42318;--low-bg:#fef3f2}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a21;--fg:#eceff4;--muted:#9aa4b2;--line:#2a2f3a;--accent:#8b8bff;--high:#6ce9a6;--high-bg:#12301f;--medium:#fec84b;--medium-bg:#35290d;--low:#fda29b;--low-bg:#3a1512}}
+:root{
+  --bg:#f6f7f9;--card:#fff;--fg:#17191c;--muted:#667085;--line:#e4e7ec;--accent:#4f46e5;--accent-soft:#e0e3ff;
+  --high:#067647;--high-bg:#ecfdf3;--medium:#b54708;--medium-bg:#fffaeb;--low:#b42318;--low-bg:#fef3f2;
+  --shadow:0 1px 2px rgba(16,24,40,.05)
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0e1014;--card:#161a21;--fg:#eceff4;--muted:#9aa4b2;--line:#2a2f3a;--accent:#8b8bff;--accent-soft:#2a2a52;
+  --high:#6ce9a6;--high-bg:#12301f;--medium:#fec84b;--medium-bg:#35290d;--low:#fda29b;--low-bg:#3a1512;--shadow:none
+}}
 *{box-sizing:border-box}
+html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-main{max-width:860px;margin:0 auto;padding:28px 16px 64px}
-h1{margin:0 0 4px;font-size:26px}
-h2{margin:0 0 10px;font-size:18px}
+main{max-width:940px;margin:0 auto;padding:24px 16px 72px}
+.brand{display:flex;gap:12px;align-items:center}
+.logo{width:42px;height:42px;border-radius:11px;background:var(--accent);color:#fff;display:grid;place-items:center;font-size:21px}
+h1{margin:0;font-size:24px;letter-spacing:-.01em}
+h2{margin:0 0 10px;font-size:16px}
 .muted{color:var(--muted)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin:14px 0}
+.note{color:var(--muted);font-size:12.5px;margin:10px 0 0}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 0}
+.tags span{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 10px;background:var(--card)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:14px 0;box-shadow:var(--shadow)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin:14px 0}
+.grid2 .card{margin:0}
 .row{display:flex;gap:10px;margin:8px 0}
 label{display:block;font-weight:600;margin-top:6px}
-input{flex:1;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
-button{padding:10px 16px;border:0;border-radius:8px;background:var(--accent);color:#fff;font:inherit;cursor:pointer}
+input{flex:1;width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--fg);font:inherit}
+input:focus{outline:2px solid var(--accent);outline-offset:1px}
+button{padding:10px 16px;border:0;border-radius:9px;background:var(--accent);color:#fff;font:inherit;cursor:pointer}
 button:disabled{opacity:.5;cursor:not-allowed}
 button.ghost{background:transparent;color:var(--accent);border:1px solid var(--line)}
-.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
-.chips button{background:transparent;color:var(--muted);border:1px solid var(--line);padding:4px 10px;font-size:13px}
+button.ghost:hover{background:var(--accent-soft)}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.chips button{background:transparent;color:var(--muted);border:1px solid var(--line);padding:4px 11px;font-size:13px}
+.chips button:hover{color:var(--fg);border-color:var(--accent)}
 .hidden{display:none!important}
 .error{color:var(--low);min-height:1.2em;margin:8px 0 0}
-.steps{margin:0 0 8px;padding-left:20px}
-.steps li{color:var(--muted)}
+.banner{background:var(--medium-bg);color:var(--medium);border-radius:10px;padding:10px 14px;margin:12px 0;font-size:14px}
+.ask{border-left:4px solid var(--accent)}
 #questions input{margin:4px 0 12px}
-.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600}
+
+/* progress stepper */
+.stepper{display:flex;overflow-x:auto;padding:8px 0 4px}
+.st{flex:1;min-width:92px;text-align:center;position:relative;font-size:12px;color:var(--muted)}
+.st::before{content:"";position:absolute;top:13px;left:-50%;width:100%;height:2px;background:var(--line)}
+.st:first-child::before{display:none}
+.st.done::before,.st.active::before{background:var(--accent)}
+.st .c{position:relative;z-index:1;width:28px;height:28px;border-radius:50%;margin:0 auto 6px;display:grid;place-items:center;border:2px solid var(--line);background:var(--card);font-weight:700;font-size:12px}
+.st.done .c{background:var(--accent);border-color:var(--accent);color:#fff}
+.st.active .c{border-color:var(--accent);color:var(--accent);animation:pulse 1.5s infinite}
+.st.active,.st.done{color:var(--fg)}
+@keyframes pulse{0%{box-shadow:0 0 0 0 var(--accent-soft)}70%{box-shadow:0 0 0 9px transparent}100%{box-shadow:0 0 0 0 transparent}}
+@media (prefers-reduced-motion:reduce){.st.active .c{animation:none}}
+.meta-line{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin-top:6px}
+
+/* results */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;box-shadow:var(--shadow)}
+.kpi .l{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.05em}
+.kpi .v{font-size:24px;font-weight:700;line-height:1.25;margin-top:2px}
+.kpi .s{color:var(--muted);font-size:12px;margin-top:2px}
+.badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;cursor:help}
+.badge.big{font-size:14px;padding:3px 12px}
 .badge.high{color:var(--high);background:var(--high-bg)}
 .badge.medium{color:var(--medium);background:var(--medium-bg)}
 .badge.low{color:var(--low);background:var(--low-bg)}
-.insight{padding:10px 0;border-top:1px solid var(--line)}
+.funnel{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.fchip{border:1px solid var(--line);border-radius:10px;padding:6px 12px;text-align:center}
+.fchip b{display:block;font-size:20px}
+.fchip span{font-size:12px;color:var(--muted)}
+.arrow{color:var(--muted)}
+.bars{display:grid;gap:9px}
+.bar-row{display:grid;grid-template-columns:minmax(90px,170px) 1fr auto;gap:10px;align-items:center}
+.bar-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar-track{background:var(--line);border-radius:6px;height:10px;overflow:hidden}
+.bar-fill{height:100%;background:var(--accent);border-radius:6px}
+.bar-val{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}
+.stack{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--line)}
+.stack div{height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:13px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+.seg-entry{background:#12b76a}.seg-mid{background:#2e90fa}.seg-senior{background:#7a5af8}.seg-lead{background:#f79009}.seg-unspecified{background:#98a2b3}
+.range{position:relative;height:34px;margin:18px 6px 4px}
+.range .track{position:absolute;top:14px;left:0;right:0;height:6px;background:var(--line);border-radius:3px}
+.range .band{position:absolute;top:14px;height:6px;background:var(--accent);border-radius:3px}
+.range .med{position:absolute;top:7px;width:3px;height:20px;background:var(--fg);border-radius:2px}
+.range-labels{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--muted)}
+.range-labels b{color:var(--fg)}
+.insight{padding:11px 0;border-top:1px solid var(--line)}
 .insight:first-of-type{border-top:0}
 .insight .meta{display:flex;gap:10px;align-items:center;margin-bottom:4px}
-.skills{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
-.skills span{border:1px solid var(--line);border-radius:6px;padding:2px 8px;font-size:13px}
+.skills{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.skills span{border:1px solid var(--line);border-radius:7px;padding:2px 9px;font-size:13px}
 details{margin-top:6px}
 summary{cursor:pointer;color:var(--muted);font-size:13px}
 .ids{display:block;margin-top:4px;font-size:12px;word-break:break-all;color:var(--muted)}
-.actions{display:flex;gap:10px;margin-top:10px}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+
+@media (max-width:560px){
+  .row{flex-direction:column}
+  .bar-row{grid-template-columns:90px 1fr auto}
+  .kpi .v{font-size:20px}
+}
+@media print{
+  body{background:#fff;color:#000}
+  header,#start,#progress,#ask,#again,.actions,.banner{display:none!important}
+  .card,.kpi{break-inside:avoid;box-shadow:none}
+  main{padding:0}
+}
 </style>
 </head>
 <body>
 <main>
   <header>
-    <h1>Talent Market Scout</h1>
-    <p class="muted">Turns a hiring request into an evidence-backed talent market brief from real job postings. Every number traces back to posting ids.</p>
+    <div class="brand">
+      <div class="logo">📊</div>
+      <div>
+        <h1>Talent Market Scout</h1>
+        <div class="muted">Hiring request in, evidence-backed talent market brief out.</div>
+      </div>
+    </div>
+    <div class="tags">
+      <span>LangGraph agent</span><span>Human-in-the-loop</span><span>Real postings via Adzuna</span><span>Every number traced to evidence</span>
+    </div>
   </header>
+
+  <div id="wake" class="banner hidden" role="status">Waking up the server… free instances sleep when idle and take about a minute to start.</div>
 
   <section id="start" class="card">
     <form id="form">
@@ -62,22 +148,25 @@ summary{cursor:pointer;color:var(--muted);font-size:13px}
       <div class="chips">
         <button type="button" data-q="Data Analyst, Bangalore">Data Analyst, Bangalore</button>
         <button type="button" data-q="Engineer, Texas">Engineer, Texas (asks questions)</button>
+        <button type="button" id="sample">See a sample brief (instant)</button>
       </div>
       <p id="err" class="error" role="alert"></p>
     </form>
   </section>
 
-  <section id="progress" class="card hidden">
+  <section id="progress" class="card hidden" aria-live="polite">
     <h2 id="runTitle"></h2>
-    <ol id="steps" class="steps"></ol>
-    <p id="working" class="muted">Working… a full run takes about 2–4 minutes on the free LLM tier.</p>
+    <div id="stepper" class="stepper"></div>
+    <div class="meta-line"><span id="elapsed"></span><span id="lastStep"></span></div>
+    <p id="working" class="note">A full run takes about 2–4 minutes: the free LLM tier allows a limited number of tokens per minute, and the agent paces itself to stay inside it.</p>
   </section>
 
-  <section id="ask" class="card hidden">
-    <h2>The agent needs a bit more information</h2>
+  <section id="ask" class="card ask hidden">
+    <h2>The agent has a question</h2>
+    <p class="note" style="margin:0 0 10px">Your answers resume the same run (LangGraph interrupt, then Command(resume=…)).</p>
     <form id="askForm">
       <div id="questions"></div>
-      <button id="askBtn" type="submit">Continue</button>
+      <button id="askBtn" type="submit">Resume run</button>
       <p id="askErr" class="error" role="alert"></p>
     </form>
   </section>
@@ -96,22 +185,36 @@ const h = (tag, props = {}, ...kids) => {
 };
 const card = (...kids) => h("div", { class: "card" }, ...kids);
 const fmt = (n) => Math.round(n).toLocaleString("en-US");
-const badge = (conf) => h("span", { class: `badge ${conf.toLowerCase()}` }, `${conf} confidence`);
 
-const LABELS = {
-  intake: "Understanding the request", clarity_check: "Checking whether the request is clear",
-  ask_user: "Asked for clarification", apply_answers: "Applying your answers",
-  plan_search: "Planning the search", fetch_postings: "Fetching real job postings",
-  relevance_filter: "Filtering relevant postings", broaden_search: "Broadening the search",
-  search_summary: "Preparing the analysis", extract_batch: "Extracting skills (parallel batches)",
-  normalize_skills: "Cleaning up skill names", aggregate: "Computing statistics",
-  write_brief: "Writing the brief", render: "Rendering the brief",
+const TIP = "High: strong, consistent evidence across many postings. Medium: partial or mixed evidence; share with a caveat. Low: thin evidence; directional only. Thresholds are set in config.yaml.";
+const badge = (conf) => {
+  const c = conf || "Medium";
+  return h("span", { class: `badge ${c.toLowerCase()}`, title: TIP }, `${c} confidence`);
 };
 const OUTLOOK = { "Favourable": "high", "Competitive": "medium", "Hard to fill": "low" };
+const SEN = ["entry", "mid", "senior", "lead", "unspecified"];
+
+const STAGES = ["Understand request", "Plan search", "Fetch postings", "Filter relevance", "Analyse skills", "Brief"];
+// last completed node -> agla stage jo ab chal raha hoga
+const NEXT = {
+  intake: 0, clarity_check: 1, apply_answers: 0, ask_user: 0, plan_search: 2, fetch_postings: 3,
+  relevance_filter: 3, broaden_search: 2, search_summary: 4, extract_batch: 4, normalize_skills: 5,
+  aggregate: 5, write_brief: 5, render: 5,
+};
+const LABELS = {
+  intake: "Understood the request", clarity_check: "Checked whether the request is clear",
+  ask_user: "Asked for clarification", apply_answers: "Applied your answers",
+  plan_search: "Planned the search", fetch_postings: "Fetched real job postings",
+  relevance_filter: "Filtered relevant postings", broaden_search: "Broadened the search",
+  search_summary: "Prepared the analysis", extract_batch: "Extracted skills from a batch",
+  normalize_skills: "Cleaned up skill names", aggregate: "Computed statistics",
+  write_brief: "Wrote the brief", render: "Rendered the brief",
+};
 
 let runId = sessionStorage.getItem("runId");
 let code = sessionStorage.getItem("code") || "";
-let timer = null;
+let t0 = Number(sessionStorage.getItem("t0")) || 0;
+let timer = null, tick = null, curStatus = "running", renderedFor = null;
 
 const show = (id, on) => $(id).classList.toggle("hidden", !on);
 const setError = (msg) => { $("err").textContent = msg || ""; };
@@ -119,25 +222,54 @@ const setError = (msg) => { $("err").textContent = msg || ""; };
 async function api(path, opts = {}) {
   const headers = { "Content-Type": "application/json" };
   if (code) headers["X-Access-Code"] = code;
-  const res = await fetch(path, { ...opts, headers });
-  let data = null;
-  try { data = await res.json(); } catch (_) { /* body nahi hai */ }
-  if (!res.ok) {
-    const d = data && data.detail;
-    const err = new Error(typeof d === "string" ? d : "Please check your input and try again.");
-    err.status = res.status;
-    throw err;
+  const slow = setTimeout(() => show("wake", true), 4000);   // 4s se zyada lage toh server jaag raha hoga
+  try {
+    const res = await fetch(path, { ...opts, headers });
+    let data = null;
+    try { data = await res.json(); } catch (_) { /* body nahi hai */ }
+    if (!res.ok) {
+      const d = data && data.detail;
+      const err = new Error(typeof d === "string" ? d : "Please check your input and try again.");
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  } finally {
+    clearTimeout(slow);
+    show("wake", false);
   }
-  return data;
 }
 
+/* ---------- timer + stepper ---------- */
+function updateElapsed() {
+  if (!t0) { $("elapsed").textContent = ""; return; }
+  const s = Math.max(0, Math.floor((Date.now() - t0) / 1000));
+  const txt = `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+  $("elapsed").textContent = (curStatus === "done" ? "Completed in " : "Elapsed ") + txt;
+}
+function startTimer() { if (!tick) tick = setInterval(updateElapsed, 1000); }
+function stopTimer() { clearInterval(tick); tick = null; }
+
+function renderStepper(run) {
+  let active = 0;
+  if (run.status === "done") active = STAGES.length;
+  else if (run.status !== "waiting" && run.steps.length) active = NEXT[run.steps[run.steps.length - 1]] ?? 0;
+  $("stepper").replaceChildren(...STAGES.map((label, i) =>
+    h("div", { class: "st " + (i < active ? "done" : i === active ? "active" : "") },
+      h("div", { class: "c" }, i < active ? "✓" : String(i + 1)), label)));
+}
+
+/* ---------- flow ---------- */
 function reset() {
   clearTimeout(timer);
-  runId = null;
+  stopTimer();
+  runId = null; t0 = 0; renderedFor = null;
   sessionStorage.removeItem("runId");
+  sessionStorage.removeItem("t0");
   ["progress", "ask", "result"].forEach((s) => show(s, false));
   show("start", true);
   show("again", false);
+  $("req").focus();
 }
 
 async function poll() {
@@ -149,21 +281,24 @@ async function poll() {
   } catch (e) {
     if (e.status === 404) { reset(); setError(e.message); }
     else if (e.status === 401) { reset(); show("codeRow", true); setError(e.message); }
-    else timer = setTimeout(poll, 4000);   // temporary network error: dobara try
+    else { show("wake", true); timer = setTimeout(poll, 4000); }   // network error: server jaag raha ho sakta hai
   }
 }
 
 function paint(run) {
+  curStatus = run.status;
   show("start", false);
   show("progress", true);
   $("runTitle").textContent = run.request;
-  const counts = {};
-  run.steps.forEach((s) => { counts[s] = (counts[s] || 0) + 1; });
-  const ol = $("steps");
-  ol.replaceChildren(...Object.entries(counts).map(([s, n]) => h("li", {}, (LABELS[s] || s) + (n > 1 ? ` ×${n}` : ""))));
+  renderStepper(run);
+  const last = run.steps[run.steps.length - 1];
+  $("lastStep").textContent = run.status === "waiting" ? "Waiting for your answers"
+    : last ? `Last step: ${LABELS[last] || last}` : "Starting…";
   show("working", run.status === "running");
   show("ask", run.status === "waiting");
   show("again", run.status !== "running");
+  if (run.status === "running") startTimer(); else stopTimer();
+  updateElapsed();
   if (run.status === "waiting") renderQuestions(run.questions);
   if (run.status === "done") renderResult(run);
   if (run.status === "error") {
@@ -179,6 +314,56 @@ function renderQuestions(questions) {
     h("input", { id: `q${i}`, maxlength: "300", autocomplete: "off" }),
   ]));
   $("askErr").textContent = "";
+  const first = box.querySelector("input");
+  if (first) first.focus();
+}
+
+/* ---------- result widgets ---------- */
+const kpi = (label, value, sub) => h("div", { class: "kpi" },
+  h("div", { class: "l" }, label), h("div", { class: "v" }, value), sub ? h("div", { class: "s" }, sub) : null);
+
+const fstep = (n, label) => h("div", { class: "fchip" }, h("b", {}, n), h("span", {}, label));
+
+function skillsChart(sk) {
+  const max = Math.max(...sk.top.map((x) => x.pct), 1);
+  return h("div", { class: "bars" }, sk.top.map((x) => h("div", { class: "bar-row" },
+    h("div", { class: "bar-label", title: x.skill }, x.skill),
+    h("div", { class: "bar-track" }, h("div", { class: "bar-fill", style: `width:${(x.pct / max * 100).toFixed(1)}%` })),
+    h("div", { class: "bar-val" }, `${x.pct}% · ${x.count}`))));
+}
+
+function employersChart(d) {
+  const max = Math.max(...d.top_employers.map((x) => x.count), 1);
+  return h("div", { class: "bars" }, d.top_employers.map((x) => h("div", { class: "bar-row" },
+    h("div", { class: "bar-label", title: x.name }, x.name),
+    h("div", { class: "bar-track" }, h("div", { class: "bar-fill", style: `width:${(x.count / max * 100).toFixed(1)}%` })),
+    h("div", { class: "bar-val" }, `${x.count}`))));
+}
+
+function seniorityChart(sen) {
+  const entries = Object.entries(sen.distribution);
+  const total = entries.reduce((a, [, v]) => a + v, 0) || 1;
+  const cls = (k) => "seg-" + (SEN.includes(k) ? k : "unspecified");
+  return h("div", {},
+    h("div", { class: "stack" }, entries.map(([k, v]) =>
+      h("div", { class: cls(k), style: `width:${(v / total * 100).toFixed(1)}%`, title: `${k}: ${v}` }))),
+    h("div", { class: "legend" }, entries.map(([k, v]) => h("span", {}, h("i", { class: "dot " + cls(k) }), `${k} ${v}`))));
+}
+
+function salaryRange(band) {
+  const lo = band.low, hi = band.high, med = band.median;
+  const span = (hi - lo) || Math.max(hi * 0.2, 1);
+  const min = lo - span * 0.6, max = hi + span * 0.6;
+  const pos = (v) => (v - min) / (max - min) * 100;
+  return h("div", {},
+    h("div", { class: "range" },
+      h("div", { class: "track" }),
+      h("div", { class: "band", style: `left:${pos(lo).toFixed(1)}%;width:${(pos(hi) - pos(lo)).toFixed(1)}%` }),
+      h("div", { class: "med", style: `left:${pos(med).toFixed(1)}%` })),
+    h("div", { class: "range-labels" },
+      h("span", {}, `${band.currency} ${fmt(lo)}`),
+      h("b", {}, `median ${band.currency} ${fmt(med)}`),
+      h("span", {}, `${band.currency} ${fmt(hi)}`)));
 }
 
 function download(name, text, type) {
@@ -190,36 +375,89 @@ function download(name, text, type) {
   URL.revokeObjectURL(url);
 }
 
+async function copyText(text, btn) {
+  try { await navigator.clipboard.writeText(text); btn.textContent = "Copied ✓"; }
+  catch (_) { btn.textContent = "Copy failed"; }
+  setTimeout(() => { btn.textContent = "Copy Markdown"; }, 1800);
+}
+
 function renderResult(run) {
   const box = $("result");
   const b = run.brief;
   show("result", true);
   if (!b) {
-    box.replaceChildren(card(h("h2", {}, "No brief was produced"), h("ul", {}, run.notes.map((n) => h("li", {}, n)))));
+    box.replaceChildren(card(h("h2", {}, "No brief was produced"), h("ul", {}, (run.notes || []).map((n) => h("li", {}, n)))));
     return;
   }
-  const rec = b.recommendations, ho = b.hiring_outlook, rn = b.run_notes;
-  const band = rec.salary_band;
+  const st = b.stats && b.stats.demand ? b.stats : null;
+  const d = st && st.demand, sal = st && st.salary, sk = st && st.skills, sen = st && st.seniority;
+  const rec = b.recommendations, ho = b.hiring_outlook, rn = b.run_notes, band = rec.salary_band;
+
+  const tiles = [kpi("Relevant postings", d ? d.n_relevant : rn.postings_relevant, `of ${rn.postings_fetched} fetched`)];
+  if (d) {
+    tiles.push(kpi("Employers", d.n_employers, d.n_with_company ? `top 3 hold ${d.top3_share_pct}%` : ""));
+    tiles.push(d.n_with_date
+      ? kpi("Fresh postings", `${d.fresh_pct}%`, `last ${d.fresh_days} days`)
+      : kpi("Fresh postings", "n/a", "no posting dates"));
+    tiles.push(kpi("Pay disclosed", `${sal.disclosure_pct}%`, `${sal.n_disclosed} of ${sal.n_relevant} postings`));
+  }
+  tiles.push(band
+    ? kpi("Median salary", `${band.currency} ${fmt(band.median)}`, h("span", {}, "per year ", badge(band.confidence)))
+    : kpi("Median salary", "n/a", "not enough disclosed pay"));
+  tiles.push(kpi("Hiring outlook",
+    h("span", { class: `badge big ${OUTLOOK[ho.label] || "medium"}` }, ho.label),
+    `${ho.confidence || "Medium"} confidence · demand-side proxy`));
+
+  const charts = [];
+  if (sk) {
+    charts.push(card(
+      h("h2", {}, "Most requested skills"),
+      sk.top.length ? skillsChart(sk) : h("p", { class: "muted" }, "No skill appeared in enough postings to chart."),
+      h("p", { class: "note" }, `Share of the ${sk.n_with_skills} postings with extractable skills; descriptions are truncated, so shares are lower bounds.`),
+      rec.skills_confidence ? badge(rec.skills_confidence) : null));
+  }
+  if (d && d.top_employers.length) {
+    charts.push(card(
+      h("h2", {}, "Top hiring employers"),
+      employersChart(d),
+      h("p", { class: "note" }, `Postings per employer, among ${d.n_with_company} postings that name one.`)));
+  }
+  charts.push(card(
+    h("h2", {}, "Advertised salary"),
+    band ? salaryRange(band) : h("p", { class: "muted" }, "Not enough postings disclose real pay to compute a band."),
+    band ? h("p", { class: "note" }, `Middle 50% of ${band.n} postings with disclosed pay, per ${band.period}.${band.confidence === "Low" ? " Thin evidence: directional only." : ""}`) : null,
+    band ? badge(band.confidence) : null));
+  if (sen && sen.n) {
+    charts.push(card(
+      h("h2", {}, "Seniority mix"),
+      seniorityChart(sen),
+      h("p", { class: "note" }, `Judged from titles and text across ${sen.n} postings.`)));
+  }
 
   box.replaceChildren(
-    h("h2", {}, `Talent market brief: ${b.role}${b.location ? ", " + b.location : ""}`),
-    h("p", { class: "muted" }, `Generated ${b.generated_on}`),
-    card(h("h2", {}, "Summary"), h("p", {}, b.summary)),
+    h("h2", { style: "font-size:20px;margin-bottom:2px" }, `${b.role}${b.location ? ", " + b.location : ""}`),
+    h("p", { class: "muted", style: "margin:0 0 6px" }, `Talent market brief · generated ${b.generated_on}`),
+    card(h("h2", {}, "Summary"), h("p", { style: "margin:0" }, b.summary)),
+    h("div", { class: "kpis" }, tiles),
     card(
       h("h2", {}, "Hiring outlook"),
-      h("span", { class: `badge ${OUTLOOK[ho.label] || "medium"}` }, ho.label),
-      " ", badge(ho.confidence), " ", h("span", { class: "muted" }, "demand-side proxy"),
-      h("p", {}, ho.reason),
-    ),
+      h("span", { class: `badge big ${OUTLOOK[ho.label] || "medium"}` }, ho.label), " ", badge(ho.confidence),
+      h("p", { style: "margin:8px 0 0" }, ho.reason)),
+    card(
+      h("h2", {}, "Evidence funnel"),
+      h("div", { class: "funnel" },
+        fstep(rn.postings_fetched, "fetched"), h("span", { class: "arrow" }, "→"),
+        fstep(rn.postings_relevant, "relevant"),
+        sk ? [h("span", { class: "arrow" }, "→"), fstep(sk.n_with_skills, "with extractable skills")] : null),
+      h("p", { class: "note" }, "Every statistic below is computed in Python from these postings; the language model only reads text and writes prose.")),
+    h("div", { class: "grid2" }, charts),
     card(
       h("h2", {}, "Insights"),
       b.insights.map((i) => h("div", { class: "insight" },
         h("div", { class: "meta" }, badge(i.confidence), h("span", { class: "muted" }, `${i.n_postings} postings`)),
         h("div", {}, i.finding),
         h("details", {}, h("summary", {}, `Evidence: ${i.evidence_posting_ids.length} posting ids`),
-          h("code", { class: "ids" }, i.evidence_posting_ids.join(", "))),
-      )),
-    ),
+          h("code", { class: "ids" }, i.evidence_posting_ids.join(", ")))))),
     card(
       h("h2", {}, "Recommendations"),
       h("p", {}, h("b", {}, "Suggested job title: "), rec.job_title),
@@ -228,28 +466,36 @@ function renderResult(run) {
             `${band.currency} ${fmt(band.low)} to ${band.currency} ${fmt(band.high)} per ${band.period} `,
             `(median ${band.currency} ${fmt(band.median)}; ${band.n} postings with disclosed pay) `, badge(band.confidence))
         : h("p", {}, h("b", {}, "Salary band: "), "not enough disclosed pay data to recommend a band"),
-      h("p", {}, h("b", {}, "Skills to lead the job description with: "),
+      h("p", { style: "margin-bottom:0" }, h("b", {}, "Skills to lead the job description with: "),
         rec.skills_confidence ? badge(rec.skills_confidence) : null,
         rec.skills_confidence ? h("span", { class: "muted" }, ` based on ${rec.skills_n} postings with extractable skills`) : null),
-      h("div", { class: "skills" }, rec.top_skills.map((s) => h("span", {}, s))),
-    ),
+      h("div", { class: "skills" }, rec.top_skills.map((s) => h("span", {}, s)))),
     card(
       h("h2", {}, "Run notes"),
-      h("p", { class: "muted" }, `${rn.postings_fetched} postings fetched, ${rn.postings_relevant} relevant, ${rn.postings_analysed} analysed for skills`),
+      h("p", { class: "muted", style: "margin:0" }, `${rn.postings_fetched} postings fetched, ${rn.postings_relevant} relevant, ${rn.postings_analysed} analysed for skills`),
       h("details", {},
-        h("summary", {}, "Questions asked and assumptions"),
+        h("summary", {}, "Questions asked, assumptions and checks"),
         h("ul", {},
           Object.entries(rn.questions_answers).map(([q, a]) => h("li", {}, `Asked: ${q} → Answered: ${a || "(blank)"}`)),
-          rn.notes.map((n) => h("li", {}, n)))),
-    ),
+          rn.notes.map((n) => h("li", {}, n))))),
     h("div", { class: "actions" },
       h("button", { type: "button", id: "dlJson", class: "ghost" }, "Download JSON"),
-      h("button", { type: "button", id: "dlMd", class: "ghost" }, "Download Markdown")),
+      h("button", { type: "button", id: "dlMd", class: "ghost" }, "Download Markdown"),
+      h("button", { type: "button", id: "cpMd", class: "ghost" }, "Copy Markdown"),
+      h("button", { type: "button", id: "prt", class: "ghost" }, "Print / Save as PDF")),
   );
   $("dlJson").onclick = () => download("brief.json", JSON.stringify(b, null, 2), "application/json");
-  $("dlMd").onclick = () => download("brief.md", run.markdown, "text/markdown");
+  $("dlMd").onclick = () => download("brief.md", run.markdown || "", "text/markdown");
+  $("cpMd").onclick = (ev) => copyText(run.markdown || "", ev.currentTarget);
+  $("prt").onclick = () => window.print();
+
+  if (renderedFor !== (run.id || "sample")) {
+    renderedFor = run.id || "sample";
+    box.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 }
 
+/* ---------- events ---------- */
 $("form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   setError("");
@@ -261,7 +507,9 @@ $("form").addEventListener("submit", async (ev) => {
   try {
     const { id } = await api("/api/runs", { method: "POST", body: JSON.stringify({ request: text }) });
     runId = id;
+    t0 = Date.now();
     sessionStorage.setItem("runId", id);
+    sessionStorage.setItem("t0", String(t0));
     poll();
   } catch (e) {
     if (e.status === 401) show("codeRow", true);
@@ -286,8 +534,25 @@ $("askForm").addEventListener("submit", async (ev) => {
   }
 });
 
+async function loadSample() {
+  setError("");
+  try {
+    const [brief, md] = await Promise.all([
+      fetch("/sample/brief.json").then((r) => { if (!r.ok) throw new Error("missing"); return r.json(); }),
+      fetch("/sample/brief.md").then((r) => (r.ok ? r.text() : "")),
+    ]);
+    ["start", "progress", "ask"].forEach((s) => show(s, false));
+    show("again", true);
+    renderResult({ brief, markdown: md, notes: [] });
+  } catch (_) {
+    setError("The sample brief is not available on this server.");
+  }
+}
+
 $("again").addEventListener("click", reset);
-document.querySelectorAll(".chips button").forEach((b) => b.addEventListener("click", () => { $("req").value = b.dataset.q; }));
+$("sample").addEventListener("click", loadSample);
+document.querySelectorAll(".chips button[data-q]").forEach((b) =>
+  b.addEventListener("click", () => { $("req").value = b.dataset.q; $("req").focus(); }));
 
 (async function init() {
   try {
